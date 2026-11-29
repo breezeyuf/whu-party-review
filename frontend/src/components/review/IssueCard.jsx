@@ -5,7 +5,7 @@ import { useMeta } from "../../context/MetaContext"
 import { categoryName, reviewStatusName } from "../../utils/format"
 import { issuePresentation } from "../../utils/issuePresentation"
 
-export default function IssueCard({ issue, active, onSelect, actions, footer }) {
+export default function IssueCard({ issue, active, onSelect, activeLink, actions, footer }) {
   const [evidenceOpen, setEvidenceOpen] = useState(false)
   const meta = useMeta()
   const display = issuePresentation(issue, meta.time_nodes || [])
@@ -23,9 +23,14 @@ export default function IssueCard({ issue, active, onSelect, actions, footer }) 
         <span className="text-xs leading-relaxed text-base-content/60">{notes.join(" · ")}</span>
       </div>
       {onSelect ? (
-        <button type="button" className="issue-title mt-2 text-left text-sm font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-pressed={Boolean(active)} onClick={e => { e.stopPropagation(); onSelect(issue, e.currentTarget) }}>
-          {display.title}
-        </button>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <button type="button" className="issue-title text-left text-sm font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            data-pending-issue={issue.review_status === "PENDING" && issue.resolution !== "RESOLVED" ? "" : undefined}
+            aria-pressed={Boolean(active)} onClick={event => { event.stopPropagation(); onSelect(issue, event.currentTarget, event.detail === 0) }}>
+            {display.title}
+          </button>
+          {activeLink && <div onClick={event => event.stopPropagation()}>{activeLink}</div>}
+        </div>
       ) : <h3 className="issue-title mt-2 text-sm font-medium">{display.title}</h3>}
       <p className="issue-description mt-1 text-xs leading-relaxed text-base-content/75">{display.description}</p>
       {(issue.actual_value || issue.expected_value || issue.rule_basis || issue.location?.snippet || issue.material_version_id || issue.rule_code) && <details className="plain-disclosure mt-2" onToggle={e => setEvidenceOpen(e.currentTarget.open)} onClick={(event) => event.stopPropagation()}>

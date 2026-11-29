@@ -7,7 +7,7 @@ const ORDER = { BLOCK: 0, WARN: 1, INFO: 2 }
 const CATS = ["COMPLETENESS", "TIME", "FORMAT", "CONTENT"]
 const priority = (issue) => (issue.review_status === "REJECTED" || issue.resolution === "RESOLVED" ? 10 : 0) + (ORDER[issue.severity] ?? 9)
 
-export default function IssueList({ issues = [], activeId, onSelect, renderActions, renderFooter, readonlyNote, filtersDisabled = false, filters, onFiltersChange, focusRequested = false }) {
+export default function IssueList({ issues = [], activeId, onSelect, renderActions, renderFooter, activeIssueLink, readonlyNote, filtersDisabled = false, filters, onFiltersChange, focusRequested = false }) {
   const meta = useMeta()
   const [local, setLocal] = useState({})
   const { issue_category: cat = "", issue_severity: sev = "", issue_review: status = "" } = filters || local
@@ -74,6 +74,7 @@ export default function IssueList({ issues = [], activeId, onSelect, renderActio
                   issue={issue}
                   active={String(activeId) === String(issue.id)}
                   onSelect={onSelect}
+                  activeLink={String(activeId) === String(issue.id) ? activeIssueLink : null}
                   actions={renderActions?.(issue)}
                   footer={renderFooter?.(issue)}
                 />

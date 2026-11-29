@@ -906,6 +906,28 @@ export async function runUiScenarios() {
     assert.equal(requests.some((request) => request.url === "/batches/1/cross-review-pairs" && request.method === "put"), false)
   })
 
+  await test("停用的互查员显示原指派，可清除或改派后保存其他配置", async () => {
+    const endpoint = "/batches/1/cross-review-pairs"
+    await mount(<CrossReviewConfigPage />, { path: "/cross-review", roleCode: "ORG_ADMIN", handler: c => {
+      if (c.url === "/orgs") return [{ id: 2, name: "虚构学院", org_type: "COLLEGE" }, ...[3, 4, 5].map(id => ({ id, name: `支部${id}`, parent_id: 2, org_type: "BRANCH" }))]
+      if (c.url === endpoint) return [{ target_branch: { id: 3 }, reviewer_branch: { id: 4 }, reviewer_user: { id: 9, real_name: "旧互查员", is_active: false } }]
+      if (c.url === "/users") return { items: [{ id: 10, real_name: "新互查员", roles: [{ role: "CROSS_REVIEWER", org_id: 4 }] }], total: 1 }
+    } })
+    const field = document.querySelector('[aria-label="支部3的指定审核人"]')
+    assert.equal(field.selectedOptions[0].text, "旧互查员（已停用）")
+    await input(document.querySelector('[aria-label="支部5的互查支部"]'), "3")
+    const saves = () => requests.filter(c => c.url === endpoint && c.method === "put")
+    await click(button("保存配对"))
+    assert.equal(saves().length, 0)
+    assert.match(text(), /请清除或重新指定/)
+    await input(field, "")
+    await click(button("保存配对"))
+    assert.deepEqual(JSON.parse(saves().at(-1).data).pairs, [{ target_branch_id: 3, reviewer_branch_id: 4 }, { target_branch_id: 5, reviewer_branch_id: 3 }])
+    await input(field, "10")
+    await click(button("保存配对"))
+    assert.equal(JSON.parse(saves().at(-1).data).pairs[0].reviewer_user_id, 10)
+  })
+
   await test("系统配置保存真实上传限制字段并要求确认重建演示数据", async () => {
     await mount(<SettingsPage />, {
       path: "/admin/settings",
@@ -1349,6 +1371,22 @@ export async function runUiScenarios() {
     await click(button("版本"))
     assert.equal(button("上传新版本"), undefined)
     assert.equal(document.querySelector('input[type="file"]'), null)
+  })
+
+  await test("查看问题原件沿用深链接补齐的历史版本与页码", async () => {
+    const issue = { id: 51, material_id: 12, title: "历史证据", category: "TIME", severity: "WARN" }
+    await mount(<MaterialDetailPage />, {
+      path: "/materials/12?issue_id=51&version_id=401&page=2&bbox=%5B10%2C20%2C90%2C50%5D",
+      pattern: "/materials/:id", roleCode: "BRANCH_REVIEWER",
+      handler: c => c.url.endsWith("/issues") ? { items: [issue] } : undefined,
+    })
+    assert.match(text(), /问题原件 · 第 1 版 · 第 2 页/)
+    await click(button("查看当前材料"))
+    assert.ok(requests.some(request => request.url === "/materials/12/pages/1" && Number(request.params.version_id) === 402))
+    const before = requests.length
+    await click(button("查看问题原件"))
+    assert.ok(requests.slice(before).some(request => request.url === "/materials/12/pages/2" && Number(request.params.version_id) === 401))
+    assert.match(text(), /问题定位：历史证据/)
   })
 
   await test("退回状态保留整改依据，重新提交后自动复核", async () => {

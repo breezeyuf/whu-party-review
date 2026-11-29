@@ -1,3 +1,5 @@
+import { roleKey } from "./identity.js"
+
 const IDENTITY = "prw.workflow.identity"
 const RECOVERY = "prw.workflow.recovery"
 const RECOVERABLE = /^\/(?:my\/(?:rectification|self-check\/[1-9]\d*)|review\/submissions\/[1-9]\d*)(?:[?#]|$)/
@@ -28,4 +30,13 @@ export function clearWorkflowRecovery({ forgetIdentity = false } = {}) {
     sessionStorage.removeItem(RECOVERY)
     if (forgetIdentity) sessionStorage.removeItem(IDENTITY)
   } catch { /* Session storage can be unavailable. */ }
+}
+
+export function resumeWorkflow(user, needsIdentitySelection = false) {
+  const recovery = pendingWorkflowRecovery()
+  if (!recovery) return null
+  const sameAccount = recovery.userId === String(user.id)
+  if (sameAccount && needsIdentitySelection && !user.must_change_password) return null
+  clearWorkflowRecovery()
+  return sameAccount && !user.must_change_password && recovery.role === roleKey(user.active_role) ? recovery.path : null
 }

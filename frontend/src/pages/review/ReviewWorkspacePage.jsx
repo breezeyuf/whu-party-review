@@ -98,18 +98,44 @@ export default function ReviewWorkspacePage() {
   const timeReq = useRequest(() => getTimeline(archiveId), [id, archiveId, roleKey], { immediate: loadTimeline })
   const [previewOpen, setPreviewOpen] = useState(false)
   const previewToggle = useRef(null)
+  const previewSection = useRef(null)
   const previewOrigin = useRef(null)
   const reviewIssues = useRef(null)
+  const pendingIssueJump = useRef(false)
   const decisionSection = useRef(null)
+  const focusReviewTarget = (target, block = "start") => {
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block })
+  }
+  const focusProblemList = () => {
+    const region = reviewIssues.current
+    focusReviewTarget(region?.querySelector("[data-pending-issue]") || region?.querySelector("button.issue-title") || region, "center")
+  }
+  useEffect(() => {
+    if (tab !== "issues" || !pendingIssueJump.current) return
+    pendingIssueJump.current = false
+    focusProblemList()
+  }, [tab])
+  const jumpToProblemList = (event) => {
+    event.preventDefault()
+    if (tab === "issues") focusProblemList()
+    else {
+      pendingIssueJump.current = true
+      selectTab("issues")
+    }
+  }
   useEffect(() => {
     if (hash === "#review-decision") decisionSection.current?.scrollIntoView?.({ block: "start" })
   }, [hash, sub?.id])
-  const showLocatedPreview = (trigger) => {
-    if (!previewToggle.current?.getClientRects().length) return
+  const showLocatedPreview = (trigger, keyboard = false) => {
+    if (!keyboard && !previewToggle.current?.getClientRects().length) return
     previewOrigin.current = trigger
     setPreviewOpen(true)
-    previewToggle.current.focus({ preventScroll: true })
-    previewToggle.current.closest("section")?.scrollIntoView?.({ block: "start" })
+    if (keyboard) focusReviewTarget(previewSection.current)
+    else {
+      previewToggle.current.focus({ preventScroll: true })
+      previewSection.current?.scrollIntoView?.({ block: "start" })
+    }
   }
   const returnToReview = () => {
     setPreviewOpen(false)
@@ -117,8 +143,7 @@ export default function ReviewWorkspacePage() {
       const trigger = previewOrigin.current
       const target = trigger?.isConnected && trigger.getClientRects().length ? trigger : reviewIssues.current
       previewOrigin.current = null
-      target?.focus({ preventScroll: true })
-      target?.scrollIntoView?.({ block: "center" })
+      focusReviewTarget(target, "center")
     })
   }
   const [activeIssueId, setActiveIssueId] = useState(null)
@@ -175,7 +200,7 @@ export default function ReviewWorkspacePage() {
   ], [shownIssues, currentMat, currentVersion, timelineHighlight])
   const trackedJobId = jobId || (["QUEUED", "RUNNING", "FAILED"].includes(sub?.ai_status) ? sub?.ai_job_id : null)
 
-  const selectIssue = (issue, trigger) => {
+  const selectIssue = (issue, trigger, keyboard) => {
     locateSequence.current += 1
     setActiveIssueId(issue.id)
     if (trigger && !sameId(requestedIssue, issue.id)) {
@@ -189,7 +214,7 @@ export default function ReviewWorkspacePage() {
     const resolved = issueLocation(issue, material)
     setMaterialSelection(resolved.materialId ? resolved : null)
     setPage(resolved.page)
-    if (material && trigger) showLocatedPreview(trigger)
+    if (material && trigger) showLocatedPreview(trigger, keyboard)
     setLocationNote(!resolved.materialId ? "此问题未关联具体材料，可结合问题说明与时间轴核实。" : !material ? "问题所关联的材料已不在当前提交包中，请查看问题说明。" : !issue.location?.page_no ? "此问题未提供精确页码，已打开对应材料版本。" : "")
   }
 
@@ -286,8 +311,11 @@ export default function ReviewWorkspacePage() {
     </div>
   )
 
+  const canWriteDecision = !snapshotMode && (sub.can?.review || sub.can?.file)
+  const decisionLink = { to: { search, hash: "#review-decision" }, state, replace: true, preventScrollReset: true, onClick: () => focusReviewTarget(decisionSection.current) }
   return (
     <div className="review-workspace">
+      <a className="skip-link" href="#review-issues" onClick={jumpToProblemList}>跳到问题清单</a>
       <PageHeader
         title={`${sub.archive?.real_name || ""} · ${sub.stage_name || ""}`}
         extra={(
@@ -307,11 +335,8 @@ export default function ReviewWorkspacePage() {
       >
         {sub.archive?.student_no} · {sub.archive?.branch_name} · 第 {sub.round_no} 轮<span className="mt-1 block">当前环节：{statusName(meta, sub.status)}</span>
       </PageHeader>
-      {(sub.can?.review || sub.can?.file) && !snapshotMode && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-sm" role="status">
-        <div><p className="mb-1 text-xs text-base-content/60">关键问题须核实处理，未处理时不能通过或备案；确认问题不代表必须退回。</p><p>{passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading) || "报告与问题处置已满足前端办理条件，请核对原文后填写结论。"}</p></div><Link className="btn btn-outline btn-sm shrink-0" to={{ search, hash: "#review-decision" }} state={state} replace preventScrollReset onClick={() => {
-          decisionSection.current?.focus({ preventScroll: true })
-          decisionSection.current?.scrollIntoView?.({ block: "start" })
-        }}>{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</Link>
+      {canWriteDecision && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-sm" role="status">
+        <div><p className="mb-1 text-xs text-base-content/60">关键问题须核实处理，未处理时不能通过或备案；确认问题不代表必须退回。</p><p>{passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading) || "报告与问题处置已满足前端办理条件，请核对原文后填写结论。"}</p></div><Link className="btn btn-outline btn-sm shrink-0" {...decisionLink}>{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</Link>
       </div>}
       {showPreviousOpinion && <section aria-label="上一环节意见" className="surface-card mb-3 p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -335,13 +360,16 @@ export default function ReviewWorkspacePage() {
       {!snapshotMode && reportBlockReason(sub) && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-warning" role="status"><p>{reportBlockReason(sub)}</p>{needsAiCheck && <button type="button" className="btn btn-outline btn-sm" disabled={aiBusy} onClick={startAiCheck}>{aiBusy ? "发起中…" : "开始自动核对"}</button>}</div>}
       {noticeId && <div className="surface-card mb-3 p-3 text-sm">已生成并发送整改通知。<Link className="link ml-2" to={`/notices?notice=${noticeId}`}>查看整改通知</Link></div>}
       <div className="review-grid">
-        <section id="review-materials" className="surface-card p-4 review-preview">
+        <section ref={previewSection} id="review-materials" tabIndex={-1} aria-labelledby="review-materials-heading" className="surface-card p-4 review-preview">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold">材料原文</h2>
+            <h2 id="review-materials-heading" className="text-base font-semibold">材料原文</h2>
             <div className="flex flex-wrap items-center gap-1">
-              {previewOpen && <button type="button" className="review-preview-toggle btn btn-ghost btn-xs" onClick={returnToReview}>{activeIssue ? "返回当前问题" : "返回核对区"}</button>}
+              {previewOpen && <button type="button" className="btn btn-ghost btn-xs" onClick={returnToReview}>{activeIssue ? "返回当前问题" : "返回核对区"}</button>}
               <button ref={previewToggle} type="button" className="review-preview-toggle btn btn-outline btn-xs"
-                aria-expanded={previewOpen} aria-controls="review-preview-content" onClick={() => setPreviewOpen(!previewOpen)}>
+                aria-expanded={previewOpen} aria-controls="review-preview-content" onClick={() => {
+                  if (previewOpen && previewOrigin.current) returnToReview()
+                  else setPreviewOpen(!previewOpen)
+                }}>
                 {previewOpen ? "收起原文" : "展开原文"}
               </button>
             </div>
@@ -373,7 +401,7 @@ export default function ReviewWorkspacePage() {
           </div>
         </section>
         <div>
-        <section ref={reviewIssues} id="review-issues" tabIndex={-1} className="review-inspection surface-card">
+        <section ref={reviewIssues} id="review-issues" tabIndex={-1} aria-label="问题核对区" className="review-inspection surface-card">
           <ContentTabs items={TABS} value={tab} onChange={selectTab} label="工作区内容" idPrefix="review-tabs" />
           <div className="review-issues-pane">
           <div role="tabpanel" id="review-tabs-panel-issues" aria-labelledby="review-tabs-issues" hidden={tab !== "issues"}>
@@ -386,6 +414,7 @@ export default function ReviewWorkspacePage() {
               focusRequested={tab === "issues" && !!state?.returnToIssue}
               filters={issueFilters(searchParams)} onFiltersChange={patch => setSearchParams(updateIssueFilters(searchParams, patch), { replace: true, state })}
               onSelect={selectIssue}
+              activeIssueLink={canWriteDecision ? <Link className="btn btn-ghost btn-xs shrink-0" {...decisionLink}>转到结论区</Link> : null}
               renderActions={(issue) => !snapshotMode && sub.can?.add_issue ? <IssueActions issue={issue} disabled={issueReq.loading || subReq.loading} onChanged={refreshAll} /> : null}
             />
           )}

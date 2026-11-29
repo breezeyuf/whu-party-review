@@ -154,10 +154,10 @@ export default function MaterialDetailPage() {
     return () => { alive = false; clearTimeout(timer) }
   }, [id, m?.current_version?.parse_status, mat.setData, versions.reload, parsed.reload, issues.reload])
 
-  const selectIssue = (issue) => {
-    const focus = materialFocus({ issue, versions: allVersions, currentVersion: m.current_version })
+  const openIssueSource = (issue, focus) => {
     setActiveIssueId(issue.id); setVersionId(focus.versionId); setPage(focus.page); setSourceBox(null); setTab("preview")
   }
+  const selectIssue = (issue) => openIssueSource(issue, materialFocus({ issue, versions: allVersions, currentVersion: m.current_version }))
 
   const selectVersion = (version) => {
     setVersionId(version.id); setPage(1); setActiveIssueId(null); setSourceBox(null); setTab("preview")
@@ -178,9 +178,12 @@ export default function MaterialDetailPage() {
   if (mat.error) return <ErrorState error={mat.error} onRetry={mat.reload} />
   if (!m) return null
 
-  const highlights = (issues.data?.items || [])
-    .filter((issue) => !issue.material_version_id && !issue.location?.version_id ? !historical : String(issue.material_version_id || issue.location.version_id) === String(vid))
-    .map((issue) => ({ id: issue.id, page_no: issue.location?.page_no, bbox: issue.location?.bbox, title: issue.title }))
+  const highlights = (issues.data?.items || []).flatMap((issue) => {
+    const linked = issue === linkedIssue ? sourceFocus : null
+    const evidenceId = linked?.versionId ?? (issue.material_version_id || issue.location?.version_id)
+    if (evidenceId ? String(evidenceId) !== String(vid) : historical) return []
+    return [{ id: issue.id, page_no: linked?.page ?? issue.location?.page_no, bbox: linked?.bbox ?? issue.location?.bbox, title: issue.title }]
+  })
   if (sourceBox) highlights.push(sourceBox)
 
   return <div>
@@ -202,7 +205,7 @@ export default function MaterialDetailPage() {
         <span>当前材料 · 第 {latestVersion.version_no} 版</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-outline btn-xs" onClick={() => selectIssue(linkedIssue)}>查看问题原件</button>
+        <button type="button" className="btn btn-outline btn-xs" onClick={() => openIssueSource(linkedIssue, sourceFocus)}>查看问题原件</button>
         <button type="button" className="btn btn-outline btn-xs" onClick={() => selectVersion(latestVersion)}>查看当前材料</button>
         <button type="button" className="btn btn-outline btn-xs" disabled={diffLoading || [evidenceVersion, latestVersion].some(version => version.parse_status !== "DONE")} onClick={() => {
           setDiffFrom(String(evidenceVersion.id)); setDiffTo(String(latestVersion.id)); setTab("versions")

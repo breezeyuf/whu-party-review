@@ -8,6 +8,7 @@ import { api, tokenStore } from "../src/api/client"
 import { appRoutes } from "../src/routes"
 import { FALLBACK_META } from "../src/utils/constants"
 import { roleKey } from "../src/utils/identity"
+import { clearWorkflowRecovery, pendingWorkflowRecovery, rememberExpiredWorkflow, rememberWorkflowIdentity } from "../src/utils/workflowRecovery"
 
 const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 const flush = () => act(async () => { await pause(); await pause() })
@@ -29,11 +30,12 @@ async function cleanup() {
   router?.dispose()
   tokenStore.clear()
 }
-async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login", session = false, selected = "", passwordChange = false, failMe, failLogin = false, authMode = "demo", failLogout = false } = {}) {
+async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login", session = false, selected = "", passwordChange = false, failMe, failLogin = false, authMode = "demo", failLogout = false, beforeRender } = {}) {
   await cleanup()
   requests = []
   let authenticated = session
   tokenStore.setRole(selected)
+  beforeRender?.()
   api.defaults.adapter = async (config) => {
     requests.push({ url: config.url, method: config.method, role: config.headers["X-Active-Role"] })
     let data
@@ -54,6 +56,7 @@ async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login"
     else if (config.url === "/meta") data = FALLBACK_META
     else if (config.url === "/messages/unread-count") data = { count: 0 }
     else if (config.url === "/dashboard") data = { role: auth.activeRole.role, archive_id: null, todo: { to_review: 3 } }
+    else if (config.url === "/my/archive") data = null
     else throw new Error(`不应加载此接口：${config.url}`)
     return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, message: "ok", data } }
   }
@@ -218,6 +221,36 @@ export async function runIdentityScenarios() {
     assert.equal(document.querySelector('input[type="password"]'), null)
     assert.equal(document.querySelector('a[href="/api/auth/sso/start"]')?.textContent, "学校统一身份认证")
     assert.ok(!requests.some((r) => r.url === "/auth/demo-accounts"))
+  })
+  await test("统一认证选回原身份才恢复原路径，换身份或账号不会恢复", async () => {
+    const student = { role: "STUDENT", org_id: 2 }
+    const reviewer = { role: "BRANCH_REVIEWER", org_id: 3 }
+    const location = { pathname: "/my/rectification", search: "?notice=11&issue_id=7", hash: "#issue-7" }
+    const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
+    Object.defineProperty(globalThis, "sessionStorage", { value: window.sessionStorage, configurable: true })
+    try {
+      for (const [account, selection] of [[77, "学生"], [77, "支部审核员"], [99, "学生"]]) {
+        await mount({ roles: [student, reviewer], authMode: "cas", session: true, beforeRender: () => {
+          clearWorkflowRecovery()
+          rememberWorkflowIdentity(account, roleKey(student))
+          rememberExpiredWorkflow(location, "get")
+        } })
+        assert.equal(router.state.location.pathname, "/choose-identity")
+        assert.equal(Boolean(pendingWorkflowRecovery()), account === 77)
+        await click([...document.querySelectorAll(".identity-choice")].find(node => node.textContent.includes(selection)))
+        const resumed = account === 77 && selection === "学生"
+        assert.equal(router.state.location.pathname, resumed ? location.pathname : selection === "学生" ? "/student" : "/review")
+        if (resumed) {
+          assert.equal(router.state.location.search, location.search)
+          assert.equal(router.state.location.hash, location.hash)
+        }
+        assert.equal(pendingWorkflowRecovery(), null)
+      }
+    } finally {
+      clearWorkflowRecovery({ forgetIdentity: true })
+      if (previousStorage) Object.defineProperty(globalThis, "sessionStorage", previousStorage)
+      else delete globalThis.sessionStorage
+    }
   })
   await test("统一认证个人中心隐藏本地改密入口", async () => {
     await mount({ authMode: "sso", session: true, path: "/profile" })

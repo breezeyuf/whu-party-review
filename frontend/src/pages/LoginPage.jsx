@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { demoAccounts, authConfig } from "../api/auth"
 import { useAuth } from "../context/AuthContext"
-import { loginDestination, roleLabel, roleKey } from "../utils/identity"
-import { clearWorkflowRecovery, pendingWorkflowRecovery } from "../utils/workflowRecovery"
+import { loginDestination, roleLabel } from "../utils/identity"
+import { pendingWorkflowRecovery, resumeWorkflow } from "../utils/workflowRecovery"
 import { whenIdle } from "../utils/lazyLoad"
 import { preloadShell } from "../components/layout/lazyShell"
 
@@ -65,14 +65,13 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [accounts, setAccounts] = useState([])
   const [mode, setMode] = useState(null)
+  const redirected = useRef(false)
   const recovery = pendingWorkflowRecovery()
 
   useEffect(() => {
-    if (!ready || !user) return
-    const resume = recovery?.userId === String(user.id) && recovery.role === roleKey(user.active_role)
-      && !needsIdentitySelection && !user.must_change_password
-    clearWorkflowRecovery()
-    navigate(resume ? recovery.path : loginDestination(user, needsIdentitySelection), { replace: true })
+    if (!ready || !user || redirected.current) return
+    redirected.current = true
+    navigate(resumeWorkflow(user, needsIdentitySelection) || loginDestination(user, needsIdentitySelection), { replace: true })
   }, [user, ready, needsIdentitySelection, navigate])
 
   useEffect(() => {

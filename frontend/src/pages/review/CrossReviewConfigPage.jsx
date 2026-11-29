@@ -11,6 +11,8 @@ function flatten(nodes, acc = []) {
   return acc
 }
 
+const reviewsBranch = (user, branchId) => user?.roles?.some(grant => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === String(branchId))
+
 export default function CrossReviewConfigPage() {
   const toast = useToast()
   const [batches, setBatches] = useState([])
@@ -68,6 +70,7 @@ export default function CrossReviewConfigPage() {
           target_branch_id: r.target_branch?.id,
           reviewer_branch_id: r.reviewer_branch?.id || "",
           reviewer_user_id: r.reviewer_user?.id || "",
+          savedReviewer: r.reviewer_user,
         })))
       })
       .catch((e) => { if (alive) setPairsError(e) })
@@ -135,8 +138,9 @@ export default function CrossReviewConfigPage() {
         return
       }
       const reviewer = users.find((u) => Number(u.id) === pair.reviewer_user_id)
-      if (reviewer && !(reviewer.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === String(pair.reviewer_branch_id))) {
-        toast.error("指定审核人必须属于所选的互查支部")
+      if (!reviewsBranch(reviewer, pair.reviewer_branch_id)) {
+        const branch = branches.find((item) => item.id === pair.target_branch_id)
+        toast.error(`请清除或重新指定「${branch?.name || pair.target_branch_id}」不可用的审核人`)
         return
       }
       assigned.add(pair.reviewer_user_id)
@@ -179,6 +183,8 @@ export default function CrossReviewConfigPage() {
           <tbody>
             {branches.map((b) => {
               const row = rowFor(b.id)
+              const candidates = users.filter(user => reviewsBranch(user, row.reviewer_branch_id))
+              const unavailable = !usersLoading && !usersError && row.reviewer_user_id && !candidates.some(user => String(user.id) === String(row.reviewer_user_id))
               return (
                 <tr key={b.id}>
                   <td>{b.name}</td>
@@ -186,8 +192,7 @@ export default function CrossReviewConfigPage() {
                     <select aria-label={`${b.name}的互查支部`} className="select select-bordered select-xs" disabled={saving || pairsLoading || !!pairsError} value={row.reviewer_branch_id} onChange={(e) => {
                       const reviewerBranchId = e.target.value
                       const reviewer = users.find((u) => String(u.id) === String(row.reviewer_user_id))
-                      const hasGrant = reviewer?.roles?.some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === reviewerBranchId)
-                      update(b.id, { reviewer_branch_id: reviewerBranchId, reviewer_user_id: hasGrant ? row.reviewer_user_id : "" })
+                      update(b.id, { reviewer_branch_id: reviewerBranchId, reviewer_user_id: reviewsBranch(reviewer, reviewerBranchId) ? row.reviewer_user_id : "" })
                     }}>
                       <option value="">不配置</option>
                       {branches.filter((x) => x.id !== b.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -196,13 +201,15 @@ export default function CrossReviewConfigPage() {
                   <td>
                     <select aria-label={`${b.name}的指定审核人`} className="select select-bordered select-xs" disabled={saving || pairsLoading || !!pairsError || usersLoading || !!usersError || !row.reviewer_branch_id} value={row.reviewer_user_id} onChange={(e) => update(b.id, { reviewer_user_id: e.target.value })}>
                       <option value="">支部内任一互查员</option>
-                      {users.filter((u) => (u.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === String(row.reviewer_branch_id))).map((u) => {
+                      {unavailable && <option value={row.reviewer_user_id} disabled>{row.savedReviewer?.real_name || `账号 #${row.reviewer_user_id}`}（{row.savedReviewer?.is_active === false ? "已停用" : "不可指定"}）</option>}
+                      {candidates.map((u) => {
                         const usedElsewhere = pairs.some((p) => String(p.target_branch_id) !== String(b.id) && String(p.reviewer_user_id) === String(u.id))
                         return <option key={u.id} value={u.id} disabled={usedElsewhere}>{u.real_name}{usedElsewhere ? "（已分配）" : ""}</option>
                       })}
                     </select>
                     {usersLoading && <span className="mt-1 block text-xs text-base-content/50">正在加载审核员…</span>}
-                    {!usersError && row.reviewer_branch_id && !users.some((u) => (u.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === String(row.reviewer_branch_id))) && <span className="mt-1 block text-xs text-base-content/50">该支部暂无可指定的互查员，或你没有查看权限；可保留“支部内任一互查员”。</span>}
+                    {unavailable ? <span className="mt-1 block text-xs text-error">保存前请选择其他审核人，或改为“支部内任一互查员”。</span>
+                      : !usersLoading && !usersError && row.reviewer_branch_id && !candidates.length && <span className="mt-1 block text-xs text-base-content/50">该支部暂无可指定的互查员，或你没有查看权限；可保留“支部内任一互查员”。</span>}
                   </td>
                 </tr>
               )

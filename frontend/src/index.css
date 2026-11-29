@@ -352,6 +352,10 @@ main > * {
 .review-preview { min-width:0; position:sticky; top:92px; }
 .review-preview .preview-scroll { max-height:calc(100vh - 250px); overflow:auto; }
 .review-inspection { min-width:0; padding:12px; }
+.review-preview:focus-visible, .review-inspection:focus-visible, .review-decision:focus-visible {
+  outline:2px solid var(--color-info);
+  outline-offset:2px;
+}
 .review-issues-pane { max-height:clamp(26rem, calc(100vh - 220px), 48rem); overflow:auto; padding:2px 4px 8px 0; }
 .review-workspace .issue-card { padding:16px; }
 .review-workspace .issue-card.is-active {
