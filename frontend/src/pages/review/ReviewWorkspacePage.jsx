@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react"
-import { Link, useParams, useSearchParams } from "react-router-dom"
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import ContentTabs from "../../components/common/ContentTabs"
 import ActionPopover from "../../components/common/ActionPopover"
 import PageHeader from "../../components/layout/PageHeader"
@@ -28,6 +28,7 @@ import { issueHighlights, issueLocation, loadAllReviewIssues, reportBlockReason,
 import { ModalLoading } from "../../components/common/Modal"
 import { lazyWithRetry, whenIdle } from "../../utils/lazyLoad"
 import { reportMaterials, reportTimeline } from "../../utils/reportSnapshot"
+import { issueFilters, updateIssueFilters } from "../../utils/issueFilters"
 
 // 只在打开时才用到的弹窗不进页面首屏；有权使用时在页面空闲时提前下载，打开时不再等待
 const AddIssueModal = lazyWithRetry(() => import("../../components/review/AddIssueModal"))
@@ -47,7 +48,9 @@ export default function ReviewWorkspacePage() {
   const { id } = useParams()
   const toast = useToast()
   const meta = useMeta()
-  const { activeRole } = useAuth()
+  const { activeRole, user } = useAuth()
+  const { state, search, hash } = useLocation()
+  const queueSearch = typeof state?.reviewQueue === "string" && state.reviewQueue.startsWith("?") ? state.reviewQueue : ""
   const roleKey = `${activeRole?.role}:${activeRole?.org_id}`
   const [searchParams, setSearchParams] = useSearchParams()
   const [aiBusy, setAiBusy] = useState(false)
@@ -62,23 +65,28 @@ export default function ReviewWorkspacePage() {
   const backToLatestReport = () => {
     const next = new URLSearchParams(searchParams)
     next.delete("report")
-    setSearchParams(next, { replace: true })
+    setSearchParams(next, { replace: true, state })
   }
   const reportReq = useRequest(() => (reportId ? getReport(reportId) : null), [id, reportId, roleKey], { immediate: !!reportId })
   const archiveId = sub?.archive?.id
-  const [tab, setTab] = useState("issues")
+  const requestedView = searchParams.get("review_view")
+  const tab = TABS.some(([key]) => key === requestedView) ? requestedView : "issues"
+  const requestedIssue = searchParams.get("issue_id")
   const [reference, setReference] = useState(null)
   const referenceKey = `${roleKey}:${id}:${reportId || ""}`
   const visited = reference?.key === referenceKey ? reference.tabs : []
   const selectTab = next => {
-    setTab(next)
+    const params = new URLSearchParams(searchParams)
+    if (next === "issues") params.delete("review_view")
+    else params.set("review_view", next)
+    setSearchParams(params, { replace: true, state })
     if (next !== "issues" && next !== "report" && !visited.includes(next)) {
       setReference({ key: referenceKey, tabs: [...visited, next] })
     }
   }
-  const loadCompleteness = !viewingHistoryReport && visited.includes("complete")
-  const loadTimeline = !viewingHistoryReport && !!archiveId && visited.includes("timeline")
-  const loadTrail = visited.includes("trail")
+  const loadCompleteness = !viewingHistoryReport && (tab === "complete" || visited.includes("complete"))
+  const loadTimeline = !viewingHistoryReport && !!archiveId && (tab === "timeline" || visited.includes("timeline"))
+  const loadTrail = tab === "trail" || visited.includes("trail")
   const compReq = useRequest(() => completeness(id, { live: true }), [id, roleKey], { immediate: loadCompleteness })
   const trailReq = useRequest(() => reviewRecords(id), [id, roleKey], { immediate: loadTrail })
   const timeReq = useRequest(() => getTimeline(archiveId), [id, archiveId, roleKey], { immediate: loadTimeline })
@@ -86,6 +94,10 @@ export default function ReviewWorkspacePage() {
   const previewToggle = useRef(null)
   const previewOrigin = useRef(null)
   const reviewIssues = useRef(null)
+  const decisionSection = useRef(null)
+  useEffect(() => {
+    if (hash === "#review-decision") decisionSection.current?.scrollIntoView?.({ block: "start" })
+  }, [hash, sub?.id])
   const showLocatedPreview = (trigger) => {
     if (!previewToggle.current?.getClientRects().length) return
     previewOrigin.current = trigger
@@ -120,7 +132,7 @@ export default function ReviewWorkspacePage() {
     previewOrigin.current = null
     setActiveIssueId(null); setMaterialSelection(null); setPage(1)
     setJobId(null); setNoticeId(null); setLocationNote(""); setTimelineHighlight(null)
-    setAdding(false); setNewIssueLocation(null); setCorrecting(null); setTab("issues"); setPreviewOpen(false)
+    setAdding(false); setNewIssueLocation(null); setCorrecting(null); setPreviewOpen(false)
     return () => { locateSequence.current += 1 }
   }, [id, roleKey, reportId])
 
@@ -152,14 +164,37 @@ export default function ReviewWorkspacePage() {
   const selectIssue = (issue, trigger) => {
     locateSequence.current += 1
     setActiveIssueId(issue.id)
+    if (trigger && !sameId(requestedIssue, issue.id)) {
+      const params = new URLSearchParams(searchParams)
+      params.set("issue_id", issue.id)
+      setSearchParams(params, { replace: true, state })
+    }
     setTimelineHighlight(null)
     const target = issueLocation(issue)
     const material = materials.find((m) => sameId(m.id, target.materialId))
     const resolved = issueLocation(issue, material)
     setMaterialSelection(resolved.materialId ? resolved : null)
     setPage(resolved.page)
-    if (material) showLocatedPreview(trigger)
+    if (material && trigger) showLocatedPreview(trigger)
     setLocationNote(!resolved.materialId ? "此问题未关联具体材料，可结合问题说明与时间轴核实。" : !material ? "问题所关联的材料已不在当前提交包中，请查看问题说明。" : !issue.location?.page_no ? "此问题未提供精确页码，已打开对应材料版本。" : "")
+  }
+
+  const requestedFinding = shownIssues.find(issue => sameId(issue.id, requestedIssue))
+  const restoredIssue = useRef(null)
+  useEffect(() => {
+    if (!requestedIssue) { restoredIssue.current = null; return }
+    const restoreKey = `${referenceKey}:${requestedIssue}`
+    if (restoredIssue.current === restoreKey || !requestedFinding || !sub) return
+    if (issueLocation(requestedFinding).materialId && snapshotMode && !historyReport) return
+    restoredIssue.current = restoreKey
+    if (!sameId(activeIssueId, requestedIssue)) selectIssue(requestedFinding)
+  }, [referenceKey, requestedIssue, requestedFinding, activeIssueId, sub, snapshotMode, historyReport])
+
+  const clearIssueFocus = () => {
+    if (!requestedIssue) return
+    const params = new URLSearchParams(searchParams)
+    params.delete("issue_id")
+    setSearchParams(params, { replace: true, state })
   }
 
   const refreshAll = () => Promise.allSettled([
@@ -198,6 +233,7 @@ export default function ReviewWorkspacePage() {
         versionId = version.id
       }
       setActiveIssueId(null)
+      clearIssueFocus()
       setMaterialSelection({ materialId: material.id, versionId })
       setTimelineHighlight({ id: "timeline-source", materialId: material.id, versionId, page_no: source.page_no, bbox: source.bbox, title: source.raw_text || "时间轴来源" })
       setLocationNote(source.page_no ? "" : "该时间轴来源没有页码，已打开对应材料版本。")
@@ -225,6 +261,7 @@ export default function ReviewWorkspacePage() {
         title={`${sub.archive?.real_name || ""} · ${sub.stage_name || ""}`}
         extra={(
           <>
+            <Link className="btn btn-ghost btn-sm" to={{ pathname: "/review/tasks", search: queueSearch }}>{activeRole?.role === "ORG_ADMIN" ? "返回备案待办" : "返回审核待办"}</Link>
             <DemoBadge show={sub.archive?.is_demo || sub.is_demo} />
             <ActionPopover>
             {!snapshotMode && sub.can?.ai_check && !needsAiCheck && (
@@ -240,7 +277,10 @@ export default function ReviewWorkspacePage() {
         {sub.archive?.student_no} · {sub.archive?.branch_name} · 第 {sub.round_no} 轮<span className="mt-1 block">当前环节：{statusName(meta, sub.status)}</span>
       </PageHeader>
       {(sub.can?.review || sub.can?.file) && !snapshotMode && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-sm" role="status">
-        <div><p className="mb-1 text-xs text-base-content/60">关键问题须核实处理，未处理时不能通过或备案；确认问题不代表必须退回。</p><p>{passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading) || "报告与问题处置已满足前端办理条件，请核对原文后填写结论。"}</p></div><a className="btn btn-outline btn-sm shrink-0" href="#review-decision">{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</a>
+        <div><p className="mb-1 text-xs text-base-content/60">关键问题须核实处理，未处理时不能通过或备案；确认问题不代表必须退回。</p><p>{passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading) || "报告与问题处置已满足前端办理条件，请核对原文后填写结论。"}</p></div><Link className="btn btn-outline btn-sm shrink-0" to={{ search, hash: "#review-decision" }} state={state} replace preventScrollReset onClick={() => {
+          decisionSection.current?.focus({ preventScroll: true })
+          decisionSection.current?.scrollIntoView?.({ block: "start" })
+        }}>{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</Link>
       </div>}
       {trackedJobId && <div className="mb-3"><Suspense fallback={<p className="text-xs text-base-content/60" role="status">正在加载任务状态…</p>}><ReviewJobStatus readonly={snapshotMode || !sub.can?.ai_check} jobId={trackedJobId} onDone={refreshAll} onRetry={refreshAll} /></Suspense></div>}
       {viewingHistoryReport && <div className="surface-card mb-3 flex flex-wrap items-center gap-3 p-3 text-sm" role="status">
@@ -261,13 +301,13 @@ export default function ReviewWorkspacePage() {
           </div>
           {locationNote && <p className="mt-2 text-xs text-warning" role="status">{locationNote}</p>}
           <div id="review-preview-content" className={`review-preview-content mt-3 ${previewOpen ? "" : "is-collapsed"}`}>
-          {materials.length > 0 && <select aria-label="选择预览材料" className="select select-bordered select-sm review-material-select" value={currentMat?.id || ""} onChange={(event) => { const material = materials.find((item) => sameId(item.id, event.target.value)); if (!material) return; locateSequence.current += 1; setMaterialSelection({ materialId: material.id, versionId: material.current_version_id }); setActiveIssueId(null); setTimelineHighlight(null); setLocationNote(""); setPage(1) }}>
+          {materials.length > 0 && <select aria-label="选择预览材料" className="select select-bordered select-sm review-material-select" value={currentMat?.id || ""} onChange={(event) => { const material = materials.find((item) => sameId(item.id, event.target.value)); if (!material) return; locateSequence.current += 1; setMaterialSelection({ materialId: material.id, versionId: material.current_version_id }); setActiveIssueId(null); clearIssueFocus(); setTimelineHighlight(null); setLocationNote(""); setPage(1) }}>
             {materials.map((material) => <option key={material.id} value={material.id}>{material.title || material.type_name}{material.open_issue_count ? ` · ${material.open_issue_count} 个问题` : ""}</option>)}
           </select>}
           {currentMat && <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-base-content/60">
             <span>{snapshotMode ? `报告原文版本 #${currentVersion}` : sameId(currentVersion, currentMat.current_version_id) ? `当前版本 v${currentMat.version_no || "—"}` : `问题原文版本 #${currentVersion}（历史版本）`}</span>
-            {!sameId(currentVersion, currentMat.current_version_id) && <button type="button" className="btn btn-ghost btn-xs" onClick={() => { setMaterialSelection({ materialId: currentMat.id, versionId: currentMat.current_version_id }); setActiveIssueId(null); setTimelineHighlight(null); setPage(1) }}>查看当前版本</button>}
-            <Link className="btn btn-ghost btn-xs" to={`/materials/${currentMat.id}?version_id=${currentVersion || ""}&page=${page}${activeIssue ? `&issue_id=${activeIssue.id}` : ""}`}>材料详情</Link>
+            {!sameId(currentVersion, currentMat.current_version_id) && <button type="button" className="btn btn-ghost btn-xs" onClick={() => { setMaterialSelection({ materialId: currentMat.id, versionId: currentMat.current_version_id }); setActiveIssueId(null); clearIssueFocus(); setTimelineHighlight(null); setPage(1) }}>查看当前版本</button>}
+            <Link className="btn btn-ghost btn-xs" state={{ reviewSearch: search, reviewQueue: queueSearch }} to={`/materials/${currentMat.id}?from=review&version_id=${currentVersion || ""}&page=${page}${activeIssue ? `&issue_id=${activeIssue.id}` : ""}`}>材料详情</Link>
           </div>}
           <div className="preview-scroll">
           {currentMat ? (
@@ -297,6 +337,7 @@ export default function ReviewWorkspacePage() {
             <IssueList
               issues={shownIssues}
               activeId={activeIssue?.id}
+              filters={issueFilters(searchParams)} onFiltersChange={patch => setSearchParams(updateIssueFilters(searchParams, patch), { replace: true, state })}
               onSelect={selectIssue}
               renderActions={(issue) => !snapshotMode && sub.can?.add_issue ? <IssueActions issue={issue} disabled={issueReq.loading || subReq.loading} onChanged={refreshAll} /> : null}
             />
@@ -331,14 +372,15 @@ export default function ReviewWorkspacePage() {
           {(trailReq.error ? <ErrorState error={trailReq.error} onRetry={() => trailReq.reload().catch(() => {})} /> : trailReq.loading ? <Loading label="审核记录" /> : <ReviewTrail records={trailReq.data || []} />)}
           </div>
         </div></section>
-      <section id="review-decision" aria-label="审核结论" className="review-decision">
+      <section ref={decisionSection} id="review-decision" tabIndex={-1} aria-label="审核结论" className="review-decision">
         {snapshotMode ? <div className="surface-card p-4 text-sm" role="status">
           <p className="mb-2 font-medium">历史报告模式：审核决定只针对最新报告。</p>
           <button type="button" className="btn btn-outline btn-sm mt-3" onClick={backToLatestReport}>返回最新报告</button>
         </div> : (
         <ReviewDecisionPanel
-          key={`${id}:${reportId}:${sub.status}:${roleKey}`}
+          key={`${user?.id || ""}:${id}:${reportId}:${sub.round_no || 0}:${sub.status}:${roleKey}`}
           submission={sub}
+          draftScope={user?.id ? `${user.id}:review:${roleKey}:${id}:${sub.round_no || 0}:${reportId || 0}:${sub.status}` : null}
           issues={issueReq.data?.items || []}
           issuesReady={!!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading && !subReq.error}
           onPass={async (body) => { await reviewSubmission(id, body); toast.success("已通过并流转至下一层级"); await refreshAll() }}

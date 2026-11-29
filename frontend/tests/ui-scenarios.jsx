@@ -1356,8 +1356,10 @@ export async function runUiScenarios() {
     const fileInput = document.querySelector('input[type="file"]')
     await act(async () => { Object.defineProperty(fileInput, "files", { value: [new File(["PDF"], "fixed.pdf")] }); fileInput.dispatchEvent(new Event("change", { bubbles: true })); await wait() })
     await flush()
-    const request = requests.find((item) => item.url === "/issues/51/response")
-    assert.deepEqual(JSON.parse(request?.data), { response_type: "MODIFIED", response_text: "已经核对并修正了材料的日期", version_id: 403 })
+    const request = requests.find(item => item.url === "/materials/12/versions" && item.method === "post")
+    assert.equal(request.data.get("issue_ids"), "51")
+    assert.equal(request.data.get("change_note"), "已经核对并修正了材料的日期")
+    assert.equal(requests.some(item => item.url === "/issues/51/response"), false)
     assert.match(text(), /已保存整改回复/)
   })
 

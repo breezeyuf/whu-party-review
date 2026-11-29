@@ -1,15 +1,21 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { ConfirmDialog } from "../common/Modal"
 import { useMeta } from "../../context/MetaContext"
 import { levelName } from "../../utils/format"
+import { workflowDrafts } from "../../utils/workflowDrafts"
 import { PASS_RULE_TEXT, passBlockReason, reportBlockReason, sameId } from "../../utils/review"
 
-export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, onPass, onReturn, onFile, onHandover }) {
+export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, draftScope, onPass, onReturn, onFile, onHandover }) {
   const meta = useMeta()
   const can = submission?.can || {}
   const level = submission?.level
-  const [comment, setComment] = useState("")
-  const [deadline, setDeadline] = useState("")
+  const drafts = useMemo(() => workflowDrafts(draftScope), [draftScope])
+  const [comment, setComment] = useState(() => drafts.get("comment") ?? "")
+  const [deadline, setDeadline] = useState(() => drafts.get("deadline") ?? "")
+  const clearDecisionDraft = () => {
+    drafts.delete("comment")
+    drafts.delete("deadline")
+  }
   const [picked, setPicked] = useState([])
   const [handoverPicked, setHandoverPicked] = useState([])
   const [decision, setDecision] = useState("CONFIRM")
@@ -36,11 +42,12 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
 
   const confirmAction = async () => {
     if (!pendingAction) return
-    let ok = false
-    if (pendingAction === "pass") ok = await wrap(() => onPass({ level, decision: "pass", comment: comment.trim(), report_id: submission.latest_report?.id }))
-    if (pendingAction === "file") ok = await wrap(() => onFile({ comment: comment.trim() }))
-    if (pendingAction === "handover") ok = await wrap(() => onHandover({ human_decision: decision, handover_reason: reason.trim(), issue_ids: handoverIds }))
-    if (ok) setPendingAction(null)
+    setError("")
+    if (pendingAction === "pass") await onPass({ level, decision: "pass", comment: comment.trim(), report_id: submission.latest_report?.id })
+    if (pendingAction === "file") await onFile({ comment: comment.trim() })
+    if (pendingAction === "handover") await onHandover({ human_decision: decision, handover_reason: reason.trim(), issue_ids: handoverIds })
+    else clearDecisionDraft()
+    setPendingAction(null)
   }
 
   const toggle = (setter, id) => setter((list) => list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
@@ -69,7 +76,7 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
           {handoverReason && <p className="mt-1 text-xs text-warning">{handoverReason}</p>}
         </div>
       )}
-      {(can.review || can.file) && <textarea aria-label="审核意见" className="textarea textarea-bordered w-full text-sm" disabled={busy} rows={3} placeholder="审核意见" value={comment} onChange={(e) => setComment(e.target.value)} />}
+      {(can.review || can.file) && <textarea aria-label="审核意见" className="textarea textarea-bordered w-full text-sm" disabled={busy} rows={3} placeholder="审核意见" value={comment} onChange={e => { setComment(e.target.value); drafts.set("comment", e.target.value) }} />}
       {returning && can.review && confirmed.length > 0 && (
         <div className="max-h-32 space-y-1 overflow-auto text-xs">
           <div className="text-base-content/50">退回时关联的已确认问题（未勾选时关联全部 {confirmed.length} 条）</div>
@@ -83,7 +90,7 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
       )}
       {returning && can.review && <label className="form-control max-w-xs">
         <span className="label-text text-xs">整改截止日期</span>
-        <input type="date" className="input input-bordered input-sm" disabled={busy} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+        <input type="date" className="input input-bordered input-sm" disabled={busy} value={deadline} onChange={e => { setDeadline(e.target.value); drafts.set("deadline", e.target.value) }} />
         <span className="mt-1 text-xs text-base-content/50">不填写时默认为退回后 7 天。</span>
       </label>}
       <div className="flex flex-wrap gap-2">
@@ -96,7 +103,10 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
           <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy} onClick={() => { setReturning(true); setError("") }}>退回整改</button>
         )}
         {can.review && returning && (
-          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy || !!returnReason} onClick={() => wrap(() => onReturn({ level, decision: "return", comment: comment.trim(), issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id }))}>
+          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy || !!returnReason} onClick={() => wrap(async () => {
+            await onReturn({ level, decision: "return", comment: comment.trim(), issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id })
+            clearDecisionDraft()
+          })}>
             确认退回
           </button>
         )}

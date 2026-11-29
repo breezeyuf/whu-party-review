@@ -1,7 +1,7 @@
 import { uiLabel } from "../../utils/interfaceLabels"
 import ContentTabs from "../../components/common/ContentTabs"
 import { Suspense, useEffect, useRef, useState } from "react"
-import { Link, useParams, useSearchParams } from "react-router-dom"
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { studentMaterialReturn } from "../../utils/studentFlowGuide"
 import PageHeader from "../../components/layout/PageHeader"
 import MaterialViewer from "../../components/material/MaterialViewer"
@@ -27,6 +27,7 @@ const ParsedTextPanel = lazyWithRetry(() => import("../../components/material/Pa
 
 export default function MaterialDetailPage() {
   const { id } = useParams()
+  const { state } = useLocation()
   const [searchParams] = useSearchParams()
   const queryKey = searchParams.toString()
   const toast = useToast()
@@ -173,7 +174,9 @@ export default function MaterialDetailPage() {
   if (sourceBox) highlights.push(sourceBox)
 
   return <div>
-    <PageHeader title={m.title || m.type?.name || "材料"} crumbs={[{ label: student ? "我的材料" : "档案", to: student ? "/my/materials" : `/archives/${m.archive_id}` }, { label: "材料" }]}>
+    <PageHeader title={m.title || m.type?.name || "材料"} extra={reviewer && subId && searchParams.get("from") === "review" && (
+      <Link className="btn btn-outline btn-sm" to={{ pathname: `/review/submissions/${subId}`, search: typeof state?.reviewSearch === "string" && state.reviewSearch.startsWith("?") ? state.reviewSearch : "" }} state={{ reviewQueue: state?.reviewQueue }}>返回审核工作区</Link>
+    )} crumbs={[{ label: student ? "我的材料" : "档案", to: student ? "/my/materials" : `/archives/${m.archive_id}` }, { label: "材料" }]}>
       {m.type?.name || "类型未确认"} · {uiLabel(m.type_status)} · 置信度 {m.type_confidence ?? "—"} · 第 {selectedVersion?.version_no || "—"} 版 · {fmtSize(selectedVersion?.file_size)} · {selectedVersion?.page_count || 0} 页
     </PageHeader>
     {student && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3">

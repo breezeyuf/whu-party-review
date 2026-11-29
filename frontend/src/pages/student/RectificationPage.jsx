@@ -1,5 +1,5 @@
 import { uiLabel } from "../../utils/interfaceLabels"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useSearchParams } from "react-router-dom"
 import StudentFlowGuide from "../../components/student/StudentFlowGuide"
 import PageHeader from "../../components/layout/PageHeader"
@@ -14,6 +14,10 @@ import { listIssues } from "../../api/issues"
 import { getNotice, listNotices } from "../../api/notices"
 import { getReport } from "../../api/reports"
 import { getSubmission, submitSubmission } from "../../api/submissions"
+import { useAuth } from "../../context/AuthContext"
+import { workflowDrafts } from "../../utils/workflowDrafts"
+import { studentIssueMaterialLink } from "../../utils/studentFlowGuide"
+import { issueFilters, updateIssueFilters } from "../../utils/issueFilters"
 import { useToast } from "../../context/ToastContext"
 import StudentTaskProgress from "../../utils/student/StudentTaskProgress"
 import { pendingStudentReplies, studentIssueGroups, isAiPending, issueMaterialId, refreshStudentRequests, studentSubmitReason } from "../../utils/studentWorkflow"
@@ -22,7 +26,14 @@ import { useStudentMaterials } from "../../utils/student/useStudentMaterials"
 export default function RectificationPage() {
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [issueView, setIssueView] = useState("pending")
+  const issueView = searchParams.get("issue_view") || "pending"
+  const setIssueView = (view, clearIssue = false) => {
+    const next = new URLSearchParams(searchParams)
+    if (view === "pending") next.delete("issue_view")
+    else next.set("issue_view", view)
+    if (clearIssue) next.delete("issue_id")
+    setSearchParams(next, { replace: true })
+  }
   const archiveReq = useRequest(() => myArchive(), [])
   const archive = archiveReq.data
   const subId = archive?.current_submission?.id
@@ -39,7 +50,8 @@ export default function RectificationPage() {
   const [startedTask, setStartedTask] = useState(null)
   const [finishedJobId, setFinishedJobId] = useState(null)
   const [replyWork, setReplyWork] = useState({})
-  const replyDrafts = useRef(new Map())
+  const { user } = useAuth()
+  const replyDrafts = useMemo(() => workflowDrafts(user?.id ? `${user.id}:student` : null), [user?.id])
   const requestLock = useRef(false)
   const sub = subReq.data
   const reportId = sub?.latest_report?.id
@@ -135,15 +147,16 @@ export default function RectificationPage() {
             <button type="button" className="btn btn-outline btn-sm" aria-pressed={viewingPrevious} onClick={() => setIssueView(viewingPrevious ? "pending" : "previous")}>{viewingPrevious ? "返回当前问题" : "查看上次问题"}</button>
           </div>}
           {returned && <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="整改问题范围">
-            <button type="button" className={`btn btn-sm ${onlyPending ? "btn-primary" : "btn-ghost"}`} disabled={replyBusy} onClick={() => { setIssueView("pending"); if (focusIssue) { const next = new URLSearchParams(searchParams); next.delete("issue_id"); setSearchParams(next, { replace: true }) } }}>待我回复（{requiredReplies.length}）</button>
+            <button type="button" className={`btn btn-sm ${onlyPending ? "btn-primary" : "btn-ghost"}`} disabled={replyBusy} onClick={() => setIssueView("pending", true)}>待我回复（{requiredReplies.length}）</button>
             <button type="button" className={`btn btn-sm ${!onlyPending ? "btn-primary" : "btn-ghost"}`} disabled={replyBusy} onClick={() => setIssueView("all")}>全部问题（{allIssues.length}）</button>
           </div>}
           {onlyPending && !requiredReplies.length && !issueReq.loading && !issueReq.error && <p className="surface-card mb-3 p-3 text-sm">待回复问题已处理。可查看全部问题与已保存回复，再重新提交。</p>}
           {issueReq.loading && !issueReq.data ? <Loading /> : issueReq.error ? <ErrorState error={issueReq.error} onRetry={() => issueReq.reload().catch(() => {})} /> : <IssueList
-            key={subId} filtersDisabled={replyBusy} issues={shownIssues} activeId={focusIssue}
-            renderActions={(issue) => issueMaterialId(issue) && <Link className="btn btn-ghost btn-xs" to={`/materials/${issueMaterialId(issue)}?issue_id=${issue.id}&from=rectification`}>查看问题材料</Link>}
+            key={subId} filtersDisabled={replyBusy} issues={shownIssues} activeId={focusIssue} focusRequested
+            filters={issueFilters(searchParams)} onFiltersChange={patch => setSearchParams(updateIssueFilters(searchParams, patch), { replace: true })}
+            renderActions={(issue) => issueMaterialId(issue) && <Link className="btn btn-ghost btn-xs" to={studentIssueMaterialLink(issueMaterialId(issue), issue.id, "rectification", searchParams)}>查看问题材料</Link>}
             readonlyNote={viewingPrevious ? "上次报告的问题仅供回看，不能在此回复或视为本次检查结论。" : undefined}
-            renderFooter={(issue) => !viewingPrevious && canReply && issue.is_active !== false && issue.review_status !== "REJECTED" ? <IssueResponseForm compact issue={issue} drafts={replyDrafts.current} draftKey={`${subId}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} /> : null}
+            renderFooter={(issue) => !viewingPrevious && canReply && issue.is_active !== false && issue.review_status !== "REJECTED" ? <IssueResponseForm compact issue={issue} drafts={replyDrafts} draftKey={`${subId}:${sub?.round_no ?? 0}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} /> : null}
           />}
         </section>
         <aside className="lg:col-span-2 space-y-3">

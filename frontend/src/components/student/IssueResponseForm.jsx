@@ -59,16 +59,20 @@ export default function IssueResponseForm({ issue, onDone, onBusyChange, compact
     setSaved(false)
     setError("")
     try {
-      const res = await uploadVersion(materialId, file, { change_note: text.trim() || "按整改意见替换", issue_ids: String(issue.id) })
+      const res = await uploadVersion(materialId, file, { change_note: text.trim() || "已重新上传", issue_ids: String(issue.id) })
       if (!res?.version?.id) throw new Error("材料已上传，但未返回版本编号。请刷新核对，避免重复上传")
       setUploadedVersion(res.version)
       if (res.parse_job_id) {
         setFinishedJobId(null)
         setJobId(res.parse_job_id)
       }
-      // Persist the explanation and the real version together. The upload API
-      // links issue_ids atomically but does not save response_text.
-      await saveVersionReply(res.version)
+      const linked = res.responded_issue_ids?.some(id => String(id) === String(issue.id))
+      // The current upload API saves the version and explanation in one transaction.
+      if (linked) {
+        drafts?.delete(draftKey)
+        setSaved(true)
+        onDone?.()
+      } else await saveVersionReply(res.version)
     } catch (e) {
       setError(e.message || "上传失败")
     } finally {
@@ -99,7 +103,7 @@ export default function IssueResponseForm({ issue, onDone, onBusyChange, compact
       </div>
       {materialId ? <FileUploader compact accept=".pdf,.jpg,.jpeg,.png,.docx" label="重新上传" hint="上传修改后的材料，解析完成后再提交" disabled={working} onFile={upload} /> : <p className="text-xs text-base-content/60">该问题没有关联材料，可填写情况说明；缺失材料请到“我的材料”补交。</p>}
       {jobId && <StudentTaskProgress jobId={jobId} onDone={(job) => { setFinishedJobId(job.id); onDone?.() }} onRestart={() => setFinishedJobId(null)} />}
-      {error && <p className="text-xs text-error">{error}</p>}
+      {error && <p role="alert" className="text-xs text-error">{error}</p>}
       </div>
     </details>
   )

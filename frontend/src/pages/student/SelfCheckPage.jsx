@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Link, useParams, useSearchParams } from "react-router-dom"
 import StudentFlowGuide from "../../components/student/StudentFlowGuide"
 import PageHeader from "../../components/layout/PageHeader"
@@ -11,6 +11,10 @@ import { useRequest } from "../../hooks/useRequest"
 import { aiCheck, completeness, getReport } from "../../api/reports"
 import { getSubmission, submitSubmission } from "../../api/submissions"
 import { listIssues } from "../../api/issues"
+import { useAuth } from "../../context/AuthContext"
+import { workflowDrafts } from "../../utils/workflowDrafts"
+import { studentIssueMaterialLink } from "../../utils/studentFlowGuide"
+import { issueFilters, updateIssueFilters } from "../../utils/issueFilters"
 import { useToast } from "../../context/ToastContext"
 import StudentTaskProgress from "../../utils/student/StudentTaskProgress"
 import { isAiPending, studentIssueGroups, issueMaterialId, refreshStudentRequests, studentSubmitReason } from "../../utils/studentWorkflow"
@@ -38,10 +42,10 @@ export default function SelfCheckPage() {
   const [finishedJobId, setFinishedJobId] = useState(null)
   const [busy, setBusy] = useState(false)
   const [starting, setStarting] = useState(false)
-  const [tab, setTab] = useState("overview")
   const [error, setError] = useState("")
   const [replyWork, setReplyWork] = useState({})
-  const replyDrafts = useRef(new Map())
+  const { user } = useAuth()
+  const replyDrafts = useMemo(() => workflowDrafts(user?.id ? `${user.id}:student` : null), [user?.id])
   const actionLock = useRef(false)
   const sub = subReq.data
   const jobId = (isAiPending(sub) ? sub.ai_job_id : null) || (startedTask && startedTask.submissionId === submissionId ? startedTask.id : null)
@@ -120,12 +124,13 @@ export default function SelfCheckPage() {
 
   const canEdit = ["DRAFT", "RETURNED"].includes(sub?.status)
   const pageTitle = snapshotMode || !canEdit ? "自查报告" : "自查与提交"
+  const preferCheck = sub?.status === "DRAFT" && (!latestId || sub.latest_report?.is_stale || sub.ai_status === "FAILED")
   return (
     <div>
       <PageHeader title={pageTitle} crumbs={[{ label: "我的材料", to: "/my/materials" }, { label: pageTitle }]}
         extra={canEdit && !snapshotMode ? <>
-          {sub?.status !== "RETURNED" && <button type="button" className="btn btn-outline btn-sm" disabled={starting || busy || !canCheck || snapshotMode} onClick={start}>{starting ? "发起中…" : taskPending || isAiPending(sub) ? "自查进行中…" : "发起自查"}</button>}
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy || starting || !!submitReason || snapshotMode} onClick={submit}>{busy ? "提交中…" : sub?.status === "RETURNED" ? "重新提交" : "提交审核"}</button>
+          {sub?.status !== "RETURNED" && <button type="button" className={`btn ${preferCheck ? "btn-primary" : "btn-outline"} btn-sm`} disabled={starting || busy || !canCheck || snapshotMode} onClick={start}>{starting ? "发起中…" : taskPending || isAiPending(sub) ? "自查进行中…" : "发起自查"}</button>}
+          <button type="button" className={`btn ${preferCheck ? "btn-outline" : "btn-primary"} btn-sm`} disabled={busy || starting || !!submitReason || snapshotMode} onClick={submit}>{busy ? "提交中…" : sub?.status === "RETURNED" ? "重新提交" : "提交审核"}</button>
         </> : null}>
         {sub?.stage_name} · {canEdit && !snapshotMode ? "AI 结论作为参考，提交前请处理待回复问题。" : "查看本次自查结果；审核进度以发展进度和消息为准。"}
       </PageHeader>
@@ -154,10 +159,13 @@ export default function SelfCheckPage() {
       <section className="mt-4">
         <h2 className="mb-2 text-sm font-medium">问题与修改建议</h2>
         {!snapshotMode && issueGroups.previous.length > 0 && <p role="status" className="surface-card mb-3 p-3 text-sm">上次报告的 {issueGroups.previous.length} 条自动检查问题已过期，未作为当前问题展示。请重新自查；旧记录可在整改中心回看。</p>}
-        {issueReq.loading && !issueReq.data && !snapshotMode ? <Loading /> : issueReq.error && !snapshotMode ? <ErrorState error={issueReq.error} onRetry={() => issueReq.reload().catch(() => {})} /> : <IssueList filtersDisabled={replyBusy} issues={shownIssues}
+        {issueReq.loading && !issueReq.data && !snapshotMode ? <Loading /> : issueReq.error && !snapshotMode ? <ErrorState error={issueReq.error} onRetry={() => issueReq.reload().catch(() => {})} /> : <IssueList filtersDisabled={replyBusy} issues={shownIssues} activeId={searchParams.get("issue_id")} focusRequested
+          filters={issueFilters(searchParams)} onFiltersChange={patch => setSearchParams(updateIssueFilters(searchParams, patch), { replace: true })}
           readonlyNote={snapshotMode ? "这是报告生成当时的问题清单，只读；如需整改请返回最新报告。" : "逐条整改或填写情况说明；材料解析失败不代表检查通过。"}
-          renderActions={(issue) => issueMaterialId(issue) && <Link className="btn btn-ghost btn-xs" to={`/materials/${issueMaterialId(issue)}?issue_id=${issue.id}&from=self-check${snapshotMode ? `&report=${reportId}` : ""}${snapshotMode ? `&version_id=${issue.material_version_id || issue.location?.version_id || historyReport.material_versions?.find((v) => String(v.material_id) === String(issueMaterialId(issue)))?.version_id || ""}` : ""}`}>查看问题材料</Link>}
-          renderFooter={(issue) => !snapshotMode && issue.is_active !== false && issue.review_status !== "REJECTED" && sub?.can?.submit && !taskPending && !isAiPending(sub) && <IssueResponseForm compact issue={issue} drafts={replyDrafts.current} draftKey={`${submissionId}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} />}
+          renderActions={(issue) => issueMaterialId(issue) && <Link className="btn btn-ghost btn-xs" to={studentIssueMaterialLink(issueMaterialId(issue), issue.id, "self-check", searchParams,
+            snapshotMode ? reportId : null,
+            snapshotMode ? issue.material_version_id || issue.location?.version_id || historyReport.material_versions?.find(v => String(v.material_id) === String(issueMaterialId(issue)))?.version_id : null)}>查看问题材料</Link>}
+          renderFooter={(issue) => !snapshotMode && issue.is_active !== false && issue.review_status !== "REJECTED" && sub?.can?.submit && !taskPending && !isAiPending(sub) && <IssueResponseForm compact issue={issue} drafts={replyDrafts} draftKey={`${submissionId}:${sub?.round_no ?? 0}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} />}
         />}
       </section>
     </div>
