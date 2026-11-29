@@ -431,6 +431,23 @@ export async function runUiScenarios() {
     assert.equal(requests.filter((c) => c.url === "/audit-logs").at(-1).params.user_id, undefined)
   })
 
+  await test("可以按导入密码审计类型和未收录编码筛选", async () => {
+    await mount(<AuditLogsPage />, { path: "/admin/audit-logs", roleCode: "SYS_ADMIN", handler: (c) => {
+      if (c.url === "/audit-logs") return { items: [], total: 0 }
+    } })
+    const select = label => [...document.querySelectorAll("label")].find(item => item.querySelector("span")?.textContent === label)?.querySelector("select")
+    await input(select("动作"), "IMPORT_PASSWORDS_DOWNLOAD")
+    await input(select("对象类型"), "import_password_file")
+    const latest = () => requests.filter(request => request.url === "/audit-logs").at(-1).params
+    assert.equal(latest().action, "IMPORT_PASSWORDS_DOWNLOAD")
+    assert.equal(latest().object_type, "import_password_file")
+    await input(document.querySelector('[placeholder="输入日志中的动作编码"]'), " FUTURE_ACTION ")
+    assert.equal(latest().action, "FUTURE_ACTION")
+    await click(button("重置"))
+    assert.equal(latest().action, undefined)
+    assert.equal(latest().object_type, undefined)
+  })
+
   await test("消息悬停仅展示，全部已读成功刷新红点且Esc可关闭", async () => {
     let unread = 3
     await mount(<AppLayout><p>测试首页</p></AppLayout>, {roleCode:"SYS_ADMIN",handler:(c) => {
@@ -1147,6 +1164,30 @@ export async function runUiScenarios() {
       assert.equal(JSON.parse(requests.filter(r => r.url === "/issues/7/response").at(-1).data).response_text, draft)
     })
   }
+
+  await test("整改页从通知进入后，保存回复刷新时不会抢回焦点", async () => {
+    const notice = { id: 11, title: "演示整改通知", submission_id: 101, round_no: baseSubmission.round_no || 1, notice_type: "RECTIFICATION", content: {} }
+    const issue = { id: 7, category: "CONTENT", title: "演示整改问题", severity: "WARN", review_status: "CONFIRMED" }
+    const reply = "这是一份已经核对并保存的整改说明"
+    let saved = false
+    await mount(<RectificationPage />, { path: "/my/rectification?notice=11", handler: c => {
+      if (c.url === "/submissions/101") return { ...baseSubmission, status: "RETURNED", round_no: notice.round_no }
+      if (c.url === "/notices/11") return notice
+      if (c.url === "/notices") return { items: [notice] }
+      if (c.url === "/submissions/101/issues") return { items: [{ ...issue, ...(saved ? { response_type: "EXPLAINED", response_text: reply } : {}) }] }
+      if (c.url === "/issues/7/response") { saved = true; return {} }
+    } })
+    const region = document.querySelector('[aria-label="通知详情"]')
+    assert.ok(document.activeElement === region, "首次打开应定位通知详情")
+    let refocused = 0
+    region.addEventListener("focus", () => { refocused += 1 })
+    const draft = document.querySelector('[aria-label="整改说明"]')
+    draft.focus()
+    await input(draft, reply)
+    await click(button("保存情况说明"))
+    assert.ok(saved)
+    assert.equal(refocused, 0)
+  })
 
   await test("组织管理包含停用组织，管理按钮遵守实际角色权限", async () => {
     const tree = [{ id: 1, name: "学校", org_type: "SCHOOL", is_active: true, children: [{ id: 2, name: "停用学院", org_type: "COLLEGE", is_active: false, children: [] }] }]

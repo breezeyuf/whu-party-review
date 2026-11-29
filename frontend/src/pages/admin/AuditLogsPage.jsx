@@ -26,6 +26,7 @@ const ACTION_NAME = {
   EXPORT: "导出数据",
   FILE: "备案归档",
   HANDOVER: "材料移交",
+  IMPORT_PASSWORDS_DOWNLOAD: "下载导入初始密码",
   ISSUE_ADD: "手工添加问题",
   LOGIN: "登录",
   LOGIN_FAILED: "登录失败",
@@ -55,6 +56,7 @@ const OBJECT_NAME = {
   archive: "档案",
   batch: "批次",
   export: "导出任务",
+  import_password_file: "导入密码文件",
   material: "材料",
   material_version: "材料版本",
   org: "组织",
@@ -82,7 +84,7 @@ export default function AuditLogsPage() {
   const reversed = !invalidStart && !invalidEnd && !!date_from && !!date_to && date_from > date_to
   const dateError = invalidStart ? "请选择有效的开始日期。" : invalidEnd ? "请选择有效的结束日期。"
     : reversed ? "结束日期不能早于开始日期。" : ""
-  const req = useRequest(() => listAuditLogs({ ...requestQuery, date_from, date_to }), [JSON.stringify(query)], { immediate: !dateError })
+  const req = useRequest(() => listAuditLogs({ ...requestQuery, action: query.action?.trim(), object_type: query.object_type?.trim(), date_from, date_to }), [JSON.stringify(query)], { immediate: !dateError })
   return (
     <div>
       <PageHeader title="操作日志">登录、上传、审核、退回、备案、规则修改和导出都会留痕，日志不可删除。</PageHeader>
@@ -91,6 +93,9 @@ export default function AuditLogsPage() {
         { key: "object_type", label: "对象类型", type: "select", options: filterOptions(OBJECT_NAME, query.object_type) },
         { key: "date_from", label: "开始日期", type: "date", invalid: invalidStart, describedBy: invalidStart ? dateErrorId : undefined },
         { key: "date_to", label: "结束日期", type: "date", invalid: invalidEnd || reversed, describedBy: invalidEnd || reversed ? dateErrorId : undefined },
+      ]} advancedFields={[
+        { key: "action", label: "动作编码（精确）", placeholder: "输入日志中的动作编码" },
+        { key: "object_type", label: "对象类型编码（精确）", placeholder: "输入日志中的对象类型" },
       ]}>
       <ActorPicker label={query.actor_label || (query.user_id ? `账号 #${query.user_id}` : query.legacy_username)} onChange={(person) => setQuery({ user_id: person?.user_id ?? "", legacy_username: person?.legacy_username ?? "", username: "", actor_label: person ? `${person.name} · ${person.username}` : "" })}/>
       </FilterBar>

@@ -34,6 +34,7 @@ export default function RectificationPage() {
     ? Number(requestedNotice) : null
   const noticeDetail = useRequest(() => getNotice(noticeId), [noticeId], { immediate: !!noticeId })
   const noticeRegion = useRef(null)
+  const focusedNotice = useRef(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [startedTask, setStartedTask] = useState(null)
@@ -61,11 +62,14 @@ export default function RectificationPage() {
 
   const notice = Number(noticeDetail.data?.id) === noticeId ? noticeDetail.data : null
   useEffect(() => {
-    if (notice && noticeRegion.current) {
-      noticeRegion.current.focus({ preventScroll: true })
-      noticeRegion.current.scrollIntoView?.({ block: "start" })
-    }
-  }, [notice, sub?.id, archiveReq.loading, subReq.loading])
+    if (focusedNotice.current !== noticeId && !notice) focusedNotice.current = null
+    if (!notice || !noticeRegion.current || focusedNotice.current === noticeId) return
+    // The first submission load can briefly replace the entire page with its loading state.
+    if (subId && !sub && !subReq.error) return
+    focusedNotice.current = noticeId
+    noticeRegion.current.focus({ preventScroll: true })
+    noticeRegion.current.scrollIntoView?.({ block: "start" })
+  }, [notice, noticeId, archive?.id, archiveReq.error, subId, sub?.id, subReq.error])
   const noticePreview = requestedNotice && <section ref={noticeRegion} className="mb-4 scroll-mt-24" tabIndex={-1} aria-label="通知详情">
     <div className="mb-2 flex items-center justify-between">
       <h2 className="text-sm font-medium">通知详情</h2>

@@ -5,7 +5,6 @@ import { menusFor } from "../../utils/permissions"
 import { isMenuActive } from "../../utils/workbench"
 import { activeOrganization, identityFor } from "../../utils/identity"
 import { roleName } from "../../utils/format"
-import { useToast } from "../../context/ToastContext"
 import { useAuth } from "../../context/AuthContext"
 import { useMeta } from "../../context/MetaContext"
 import { useUnreadCount } from "../../hooks/useUnreadCount"
@@ -30,12 +29,11 @@ function NavigationGroup({ group, pathname, onNavigate }) {
 }
 
 export default function AppLayout({ children }) {
-  const { user, activeRole, logout } = useAuth()
-  const toast = useToast()
+  const { user, activeRole } = useAuth()
   const meta = useMeta()
   const unread = useUnreadCount()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search, hash } = useLocation()
   const [navOpen, setNavOpen] = useState(false)
   const menuButton = useRef(null)
   const sidebar = useRef(null)
@@ -74,7 +72,7 @@ export default function AppLayout({ children }) {
         <MessageQuickActions key={`${user?.id}-${roleKey}`} unread={unread} />
         <ActionPopover key={pathname} label="个人菜单" triggerContent={<><UserRound size={18} /><span className="hidden sm:inline">{user?.real_name || user?.username}</span><ChevronDown size={13} /></>}>
           <Link to="/profile" className="btn btn-ghost btn-sm justify-start">个人中心</Link>
-          <button type="button" className="btn btn-ghost btn-sm justify-start" onClick={async () => { try { await logout(); navigate("/login", { replace: true }) } catch (error) { toast.error(error.message || "退出失败，请重试") } }}><LogOut size={15} />退出登录</button>
+          <button type="button" className="btn btn-ghost btn-sm justify-start" onClick={() => navigate("/sign-out", { state: { returnTo: { pathname, search, hash } } })}><LogOut size={15} />退出登录</button>
         </ActionPopover>
       </div>
     </header>
