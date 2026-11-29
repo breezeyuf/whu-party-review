@@ -3,12 +3,15 @@ import FileUploader from "../common/FileUploader"
 import { uiLabel } from "../../utils/interfaceLabels"
 import { fmtDateTime } from "../../utils/format"
 
+export const isMissingRequiredItem = (item) => !!item.required && Number(item.missing_count) > 0
+
 function ParseStatus({ code }) {
   const labels = { PENDING: "等待解析", RUNNING: "解析中", DONE: "解析完成", FAILED: "解析失败" }
   return <span className={code === "FAILED" ? "text-error" : "text-base-content/60"}>{labels[code] || uiLabel(code, "等待解析")}</span>
 }
 
 function MaterialRows({ materials, onPreview, onDelete, canUpload, uploadDisabled }) {
+  if (!materials.length) return null
   return <ul className="mt-2 divide-y divide-base-200">{materials.map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
     <div className="min-w-0 flex-1 break-words">
       {onPreview ? <button type="button" className="link" onClick={() => onPreview(material)}>{material.title || `材料 #${material.id}`}</button> : <Link className="link" to={`/materials/${material.id}`}>{material.title || `材料 #${material.id}`}</Link>}
@@ -28,7 +31,7 @@ export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled,
   }
   const hasChecklist = groups.some((group) => (group.checklist || []).length > 0)
   const visibleCount = groups.reduce((count, group) => count + (group.checklist || []).filter((item) => {
-    if (filter === "missing") return Number(item.missing_count) > 0
+    if (filter === "missing") return isMissingRequiredItem(item)
     if (filter === "uploaded") return Number(item.actual_count) > 0
     return true
   }).length, 0)
@@ -42,43 +45,31 @@ export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled,
         </div>
       )}
       {groups.map((g) => (
-        <section key={g.stage_code} className="space-y-3">
+        <div key={g.stage_code} className="space-y-3">
           {(g.checklist || []).filter((item) => {
-            if (filter === "missing") return Number(item.missing_count) > 0
+            if (filter === "missing") return isMissingRequiredItem(item)
             if (filter === "uploaded") return Number(item.actual_count) > 0
             return true
           }).map((item) => {
-            const missing = item.missing_count > 0
+            const missing = isMissingRequiredItem(item)
             return (
-              <div key={item.checklist_item_id || item.material_type?.id} className="surface-card border-primary/15 bg-gradient-to-br from-base-100 via-base-100 to-primary/5 p-3 transition-colors hover:border-primary/30 sm:p-4">
+              <article key={item.checklist_item_id || item.material_type?.id} className="surface-card p-3 sm:p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-primary/5 px-2.5 py-1.5 text-sm">
-                      {item.material_type?.name || item.material_type}
-                      {item.required && <span className="badge badge-outline badge-xs">必需</span>}
-                      {missing && <span className="badge badge-error badge-soft badge-xs">缺 {item.missing_count}</span>}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <h3 className="text-sm font-semibold">{item.material_type?.name || item.material_type}</h3>
+                      <span className="text-xs text-base-content/60">{item.required ? "必需" : "可选"}</span>
+                      {missing && <span className="badge badge-error badge-soft badge-sm whitespace-nowrap">缺 {item.missing_count} 份</span>}
                     </div>
-                    <div className="mono mt-2 text-xs text-base-content/60">
-                      应交 {item.expected_count ?? "—"} · 已交 {item.actual_count ?? 0}
-                    </div>
+                    <div className="mono mt-1 text-xs text-base-content/65">{item.required ? `应交 ${item.expected_count ?? "—"} · ` : ""}已交 {item.actual_count ?? 0}</div>
                     {item.requirement_text && <p className="mt-1 text-xs leading-relaxed text-base-content/60">{item.requirement_text}</p>}
                   </div>
+                  {canUpload && <FileUploader compact buttonClassName="btn-outline"
+                    accept=".pdf,.jpg,.jpeg,.png,.docx" label="上传该项" hint={false} disabled={uploadDisabled}
+                    onFile={(file, setProgress) => onUpload(file, item, setProgress)} />}
                 </div>
                 <MaterialRows materials={item.materials || []} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
-                {canUpload && (
-                  <div className="mt-2">
-                    <FileUploader
-                      compact
-                      buttonClassName="btn-outline"
-                      accept=".pdf,.jpg,.jpeg,.png,.docx"
-                      label="上传该项"
-                      hint="PDF / JPG / PNG / DOCX，单文件不超过 20 MB"
-                      disabled={uploadDisabled}
-                      onFile={(file, setProgress) => onUpload(file, item, setProgress)}
-                    />
-                  </div>
-                )}
-              </div>
+              </article>
             )
           })}
           {(g.unclassified || []).length > 0 && (
@@ -93,7 +84,7 @@ export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled,
             <p className="mt-1 text-xs text-base-content/55">这些材料不属于当前清单，不计入必需材料完成率。</p>
             <MaterialRows materials={g.extra} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
           </div>}
-        </section>
+        </div>
       ))}
     </div>
   )

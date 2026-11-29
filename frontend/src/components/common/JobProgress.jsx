@@ -1,5 +1,5 @@
 import { retryJob } from "../../api/jobs"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useMeta } from "../../context/MetaContext"
 import { statusName } from "../../utils/format"
 
@@ -15,6 +15,7 @@ const JOB_STATUS_NAME = { QUEUED: "排队中", RUNNING: "运行中", SUCCEEDED: 
 
 export default function JobProgress({ job, onRetry }) {
   const [busy, setBusy] = useState(false)
+  const retryLock = useRef(false)
   const [retryError, setRetryError] = useState("")
   const meta = useMeta()
   if (!job) return null
@@ -29,16 +30,19 @@ export default function JobProgress({ job, onRetry }) {
 
   // 重试接口只在这里调用一次；失败时就地显示原因，成功后再通知页面刷新
   const retry = async () => {
+    if (retryLock.current) return
+    retryLock.current = true
     setBusy(true)
     setRetryError("")
     try {
       await retryJob(job.id)
     } catch (error) {
       setRetryError(error.message || "重试失败，请稍后再试")
-      setBusy(false)
       return
+    } finally {
+      retryLock.current = false
+      setBusy(false)
     }
-    setBusy(false)
     onRetry?.()
   }
 

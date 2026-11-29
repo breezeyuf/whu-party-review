@@ -46,13 +46,13 @@ export default function FileUploader({
   return (
     <div>
       <div
-        className={`${compact ? "service-compact-upload" : "rounded-lg border border-dashed px-4 py-6 text-center"} ${drag ? "border-primary bg-base-200" : "border-base-300"} ${disabled ? "opacity-50" : ""}`}
+        className={`${compact ? (hint === false ? "flex flex-wrap items-center gap-2" : "service-compact-upload") : "rounded-lg border border-dashed px-4 py-6 text-center"} ${drag ? "border-primary bg-base-200" : "border-base-300"} ${disabled ? "opacity-50" : ""}`}
         onDragOver={(e) => { e.preventDefault(); if (!disabled) setDrag(true) }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); if (!disabled) check(e.dataTransfer.files?.[0]) }}
       >
-        <p className="text-sm">{hint || "拖拽文件到此处，或点击选择"}</p>
-        <button type="button" className={`btn ${buttonClassName} btn-sm mt-3 gap-2`} disabled={disabled || progress != null} onClick={() => inputRef.current?.click()}>
+        {hint !== false && <p className="text-sm">{hint || "拖拽文件到此处，或点击选择"}</p>}
+        <button type="button" className={`btn ${buttonClassName} btn-sm ${compact ? "" : "mt-3"} gap-2`} disabled={disabled || progress != null} onClick={() => inputRef.current?.click()}>
           <Upload size={15} strokeWidth={1.8} />
           {label}
         </button>
@@ -66,7 +66,7 @@ export default function FileUploader({
           onChange={(e) => { check(e.target.files?.[0]); e.target.value = "" }}
         />
         {progress != null && (
-          <div aria-live="polite">
+          <div className={compact && hint === false ? "min-w-24 flex-1" : undefined} aria-live="polite">
             <progress className="progress progress-primary mt-3 w-full" value={progress} max="100" />
             <p className="mt-1 text-xs text-base-content/60">正在上传：{progress}%</p>
           </div>

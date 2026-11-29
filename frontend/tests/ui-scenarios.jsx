@@ -1099,8 +1099,10 @@ export async function runUiScenarios() {
       const state=document.querySelector('[aria-label="状态"]') || [...document.querySelectorAll("select")].find(x=>[...x.options].some(o=>o.value==="RETURNED"))
       await input(state,"RETURNED")
       assert.equal(router.state.location.search.includes("todo=false"),true)
-      const range=[...document.querySelectorAll("select")].find(x=>[...x.options].some(o=>o.textContent==="全部可见提交包"))
-      await input(range,"true")
+      assert.equal(button("全部可见").getAttribute("aria-selected"), "true")
+      await click(button("当前待办"))
+      assert.equal(button("当前待办").getAttribute("aria-selected"), "true")
+      assert.equal(new URLSearchParams(router.state.location.search).get("todo"), "true")
       assert.equal(router.state.location.search.includes("status=RETURNED"),false)
     })
   }
@@ -1167,6 +1169,8 @@ export async function runUiScenarios() {
       if (c.url === "/jobs/77") { reads++; if (reads === 2) throw new Error("测试详情刷新失败"); return {id:77,job_type:"PARSE",status:reads > 2 ? "SUCCEEDED" : "RUNNING",progress:reads > 2 ? 100 : 15} }
     } })
     await click(button("材料解析"))
+    assert.equal(new URLSearchParams(router.state.location.search).get("job"), "77")
+    assert.equal(requests.find(request => request.url === "/jobs").params.job, undefined)
     assert.match(document.querySelector('[aria-label="任务明细"]').textContent, /运行中/)
     await click(button("刷新任务"))
     assert.equal(reads, 2)
