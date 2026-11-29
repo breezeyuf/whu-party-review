@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
+import FilePickerButton from "../../components/common/FilePickerButton"
 import DataTable, { Pager } from "../../components/common/DataTable"
 import { Modal, ConfirmDialog } from "../../components/common/Modal"
 import { usePagination } from "../../hooks/usePagination"
@@ -61,8 +62,9 @@ export default function UsersPage() {
   const [secret, setSecret] = useState("")
   const [importOpen, setImportOpen] = useState(false)
   const [importResult, setImportResult] = useState(null)
+  const [passwordFiles, setPasswordFiles] = useState([])
   const [importing, setImporting] = useState(false)
-  const [downloadingPasswords, setDownloadingPasswords] = useState(false)
+  const [downloadingPasswords, setDownloadingPasswords] = useState(null)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [pendingImportFile, setPendingImportFile] = useState(null)
   const [batchId, setBatchId] = useState("")
@@ -164,8 +166,7 @@ export default function UsersPage() {
     }
   }
 
-  const copyFilePassword = async () => {
-    const password = importResult?.initial_passwords_file?.password
+  const copyFilePassword = async (password) => {
     if (!password) return
     try {
       await navigator.clipboard.writeText(password)
@@ -175,20 +176,18 @@ export default function UsersPage() {
     }
   }
 
-  const downloadPasswords = async () => {
-    const file = importResult?.initial_passwords_file
-    if (!file || file.downloaded || downloadingPasswords) return
-    setDownloadingPasswords(true)
+  const downloadPasswords = async (file) => {
+    if (file.downloaded || downloadingPasswords) return
+    setDownloadingPasswords(file.id)
     try {
       const result = await downloadImportPasswords(file.id)
       saveBlob(result)
-      setImportResult((current) => current?.initial_passwords_file?.id === file.id
-        ? { ...current, initial_passwords_file: { ...file, downloaded: true } } : current)
+      setPasswordFiles(files => files.map(current => current.id === file.id ? { ...current, downloaded: true } : current))
       toast.success("密码文件已下载，请使用显示的口令打开")
     } catch (e) {
       toast.error(e.message || "密码文件下载失败")
     } finally {
-      setDownloadingPasswords(false)
+      setDownloadingPasswords(null)
     }
   }
 
@@ -218,7 +217,11 @@ export default function UsersPage() {
     try {
       const res = await importUsers(file, { dryRun, batchId: batchId || undefined })
       setImportResult({ ...res, dryRun, failed: false })
-      if (!dryRun) req.reload().catch(() => {})
+      if (!dryRun) {
+        const receipt = res.initial_passwords_file
+        if (receipt) setPasswordFiles(files => [{ ...receipt, source: file.name }, ...files.filter(previous => previous.id !== receipt.id)])
+        req.reload().catch(() => {})
+      }
     } catch (e) {
       // 导入失败（含整体回滚）时展示错误明细
       const errs = e.data?.errors || [{ message: e.message || "导入失败" }]
@@ -278,7 +281,7 @@ export default function UsersPage() {
           </button>
         </div>
       )}
-      {!importOpen && importResult && <p className="mb-3 text-sm" role="status">导入结果已保留。<button type="button" className="link ml-2" onClick={() => setImportOpen(true)}>查看导入结果</button></p>}
+      {!importOpen && (importResult || passwordFiles.length > 0) && <p className="mb-3 text-sm" role="status">导入结果已保留。<button type="button" className="link ml-2" onClick={() => setImportOpen(true)}>查看导入结果</button></p>}
       <section id="user-import-panel" hidden={!importOpen} aria-label="用户批量导入" className="surface-card mb-4 p-3 text-sm">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <span className="text-xs text-base-content/60">Excel 导入</span>
@@ -286,8 +289,8 @@ export default function UsersPage() {
             <option value="">未指定批次</option>
             {(batches.data?.items || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <label className={`btn btn-outline btn-xs ${importing ? "pointer-events-none opacity-50" : ""}`} aria-disabled={importing}>{importing ? "处理中…" : "预校验"}<input type="file" accept=".xlsx" className="hidden" disabled={importing} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) doImport(file, true) }} /></label>
-          <label className={`btn btn-primary btn-xs ${importing ? "pointer-events-none opacity-50" : ""}`} aria-disabled={importing}>{importing ? "处理中…" : "正式导入"}<input type="file" accept=".xlsx" className="hidden" disabled={importing} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) setPendingImportFile(file) }} /></label>
+          <FilePickerButton accept=".xlsx" className="btn btn-outline btn-xs" disabled={importing || !!downloadingPasswords} onFile={file => doImport(file, true)}>预校验</FilePickerButton>
+          <FilePickerButton accept=".xlsx" className="btn btn-primary btn-xs" disabled={importing || !!downloadingPasswords} onFile={setPendingImportFile}>正式导入</FilePickerButton>
           {importing && <span className="flex items-center gap-2 text-xs text-base-content/60" role="status"><span className="loading loading-spinner loading-xs" />正在上传并校验文件，请勿关闭页面</span>}
         </div>
         {importResult && (
@@ -301,18 +304,6 @@ export default function UsersPage() {
               <button type="button" className="btn btn-ghost btn-xs" disabled={downloadingPasswords} onClick={() => setImportResult(null)}>清除结果</button>
             </div>
             <div>共 {importResult.total} 行，有效 {importResult.valid}，新建用户 {importResult.created_users ?? 0}，档案 {importResult.created_archives ?? 0}</div>
-            {!importResult.dryRun && !importResult.failed && importResult.initial_passwords_file && (
-              <div className="alert alert-warning mt-3 block text-xs">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">新账号密码已生成加密 Excel，可在 24 小时内下载一次。</span>
-                  <button type="button" className="btn btn-outline btn-xs" onClick={downloadPasswords} disabled={downloadingPasswords || importResult.initial_passwords_file.downloaded}>
-                    {importResult.initial_passwords_file.downloaded ? "已下载" : downloadingPasswords ? "正在下载…" : "下载密码文件"}
-                  </button>
-                </div>
-                <p>文件打开口令（仅本次显示）：<span className="mono select-all">{importResult.initial_passwords_file.password}</span>
-                  <button type="button" className="btn btn-ghost btn-xs" onClick={copyFilePassword}>复制口令</button></p>
-              </div>
-            )}
             {(importResult.errors || []).length > 0 && (
               <div className="mt-2 text-error">发现 {importResult.errors.length} 个问题，最多显示 20 条：<ul className="mt-1 max-h-32 overflow-auto">
                 {importResult.errors.slice(0, 20).map((er, i) => <li key={i}>{formatImportError(er)}</li>)}
@@ -320,6 +311,20 @@ export default function UsersPage() {
             )}
           </div>
         )}
+        {passwordFiles.length > 0 && <section className="mt-3 space-y-2" aria-label="导入密码文件">
+          <p className="text-xs text-base-content/65">请在离开此页前下载密码文件并保存打开口令。文件可在 24 小时内下载一次。</p>
+          {passwordFiles.map(file => <div key={file.id} className="alert alert-warning block text-xs">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium break-all">{file.source} · 加密密码文件</span>
+              <button type="button" className="btn btn-outline btn-xs" onClick={() => downloadPasswords(file)} disabled={!!downloadingPasswords || file.downloaded}>
+                {file.downloaded ? "已下载" : downloadingPasswords === file.id ? "正在下载…" : "下载密码文件"}
+              </button>
+            </div>
+            <p>文件打开口令：<span className="mono select-all">{file.password}</span>
+              <button type="button" className="btn btn-ghost btn-xs" onClick={() => copyFilePassword(file.password)}>复制口令</button>
+            </p>
+          </div>)}
+        </section>}
       </section>
       <div className="surface-card p-2">
         <DataTable scrollLabel="用户列表" loading={req.loading} error={req.error} onRetry={req.reload} rows={req.data?.items || []} empty={query.q || query.role || query.org_id || query.is_active ? "没有符合条件的用户" : "暂无用户"} columns={[

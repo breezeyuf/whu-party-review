@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { normalizeGrants, batchPayload } from "../src/utils/adminWorkflow.js"
-import { nodePayload, trialOverrides } from "../src/utils/ruleWorkflow.js"
+import { nodePayload, parseElementTemplate, trialOverrides } from "../src/utils/ruleWorkflow.js"
 import { settingsPatch } from "../src/utils/settingsWorkflow.js"
 
 const orgs = [{id:1,org_type:"COLLEGE"},{id:2,org_type:"BRANCH",parent_id:1},{id:3,org_type:"BRANCH",parent_id:1},{id:4,org_type:"BRANCH",parent_id:9}]
@@ -34,6 +34,15 @@ test("派生节点表达式必须完整且非派生节点清空表达式", () =>
   assert.throws(() => nodePayload({...base,derive_expr:"{}"}))
   assert.equal(nodePayload({...base,value_kind:"DATE"}).derive_expr,null)
 })
+test("材料模板拒绝会使规则跳过检查的格式", () => {
+  const valid = [{ name: "落款", keywords: ["汇报人"], required: true }, { key: "BODY", required: false }]
+  assert.deepEqual(parseElementTemplate(JSON.stringify(valid)), valid)
+  assert.deepEqual(parseElementTemplate("   "), [])
+  for (const invalid of ["正文\n落款", '["正文"]', '{"name":"正文"}', '[{"key":"BODY","required":true}]', '[{"name":"正文","keywords":[" "]}]', '[{"name":"正文","required":"false"}]']) {
+    assert.throws(() => parseElementTemplate(invalid), /内容要素/)
+  }
+})
+
 test("试运行允许参数级别启停，拒绝重复规则和未知字段", () => {
   assert.equal(trialOverrides('{"time_rules":[{"code":"R-T01","is_active":false}]}').time_rules[0].is_active,false)
   assert.throws(() => trialOverrides('{"check_rules":[{"code":"x","foo":1}]}'))

@@ -18,8 +18,13 @@ export default function MyProgressPage() {
   if (archiveReq.loading && !archive) return <Loading />
   if (archiveReq.error) return <ErrorState error={archiveReq.error} onRetry={archiveReq.reload} />
 
-  const sub = archive?.current_submission
-  const nextAction = sub?.next_action || (sub?.status === "RETURNED"
+  if (!id) return <div>
+    <PageHeader title="我的发展进度" />
+    <div className="surface-card p-4 text-sm">暂无发展档案，请联系所属支部为你建立档案。</div>
+  </div>
+
+  const sub = archive.current_submission
+  const nextAction = sub?.next_action || archive.next_action || (sub?.status === "RETURNED"
     ? "请处理整改问题后重新提交"
     : sub?.status && !["DRAFT"].includes(sub.status)
       ? "材料已提交，请等待审核"
@@ -28,7 +33,7 @@ export default function MyProgressPage() {
   return (
     <div>
       <PageHeader title="我的发展进度" extra={sub?.id && <Link className="btn btn-primary btn-sm" to={`/my/self-check/${sub.id}`}>{["DRAFT", "RETURNED"].includes(sub.status) ? "AI 自查与提交" : "自查报告"}</Link>}>
-        {archive?.current_submission?.next_action || archive?.next_action}
+        {nextAction}
       </PageHeader>
       <div className="surface-card mb-5 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-base-200 px-4 py-3 sm:px-5">

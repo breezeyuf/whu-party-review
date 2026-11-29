@@ -63,6 +63,16 @@ test("invalid login does not trigger refresh", async () => {
   assert.deepEqual(urls, ["/auth/login"])
 })
 
+test("a rejected current password preserves the selected identity and permits retry", async () => {
+  api.defaults.adapter = async (config) => failure(config, 401, "原密码不正确")
+  await assert.rejects(api.put("/auth/password", {}), { message: "原密码不正确" })
+  assert.equal(tokenStore.role, "STUDENT@2")
+  assert.equal(redirects.length, 0)
+  api.defaults.adapter = async (config) => failure(config, 401, "未登录或登录已失效")
+  await assert.rejects(api.put("/auth/password", {}), { status: 401 })
+  assert.equal(tokenStore.role, "")
+})
+
 test("blob download errors retain the server message", async () => {
   api.defaults.adapter = async (config) => {
     throw new AxiosError("download failed", "ERR_BAD_RESPONSE", config, null, {

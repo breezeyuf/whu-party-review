@@ -7,7 +7,7 @@ import { useRequest } from "../../hooks/useRequest"
 import { overview, topIssues } from "../../api/stats"
 import { categoryName, severityName, stageShort } from "../../utils/format"
 import { useMeta } from "../../context/MetaContext"
-import StatsFilters from "../../components/charts/StatsFilters"
+import StatsFilters, { statsDateError } from "../../components/charts/StatsFilters"
 
 function Card({ title, value, hint }) {
   return (
@@ -22,9 +22,10 @@ function Card({ title, value, hint }) {
 export default function StatsOverviewPage() {
   const meta = useMeta()
   const [filters, setFilters] = useState({})
+  const dateError = statsDateError(filters)
   const [groupBy, setGroupBy] = useState("rule")
-  const dataReq = useRequest(() => overview(filters), [JSON.stringify(filters)])
-  const topReq = useRequest(() => topIssues({ ...filters, limit: 10, group_by: groupBy }), [JSON.stringify(filters), groupBy])
+  const dataReq = useRequest(() => overview(filters), [JSON.stringify(filters)], { immediate: !dateError })
+  const topReq = useRequest(() => topIssues({ ...filters, limit: 10, group_by: groupBy }), [JSON.stringify(filters), groupBy], { immediate: !dateError })
   const d = dataReq.data || {}
 
   const pie = Object.entries(d.issues_by_category || {}).map(([k, v]) => ({ code: k, name: categoryName(meta, k), value: v, color: CATEGORY_COLORS[k] }))
@@ -35,8 +36,8 @@ export default function StatsOverviewPage() {
   return (
     <div>
       <PageHeader title="审核统计" />
-      <StatsFilters value={filters} onChange={setFilters} />
-      {dataReq.loading && !dataReq.data ? <Loading /> : dataReq.error ? <ErrorState error={dataReq.error} onRetry={dataReq.reload} /> : (
+      <StatsFilters value={filters} onChange={setFilters} dateError={dateError} />
+      {dateError ? null : dataReq.loading && !dataReq.data ? <Loading /> : dataReq.error ? <ErrorState error={dataReq.error} onRetry={dataReq.reload} /> : (
         <>
           <section aria-label="审核统计概览" className="surface-card stat-grid mb-4">
             <Card title="档案" value={d.archives} />

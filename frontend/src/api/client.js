@@ -57,6 +57,8 @@ api.interceptors.response.use(
     const payload = res?.data
     const reqUrl = String(original.url || "")
     if (res?.status === 401) {
+      // The password endpoint uses 401 for both a rejected current password and an expired session.
+      if (reqUrl === "/auth/password" && payload?.message === "原密码不正确") return Promise.reject(toError(payload, 401))
       tokenStore.clear()
       if (!reqUrl.startsWith("/auth/") && !location.pathname.startsWith("/login") && !redirecting) {
         redirecting = true

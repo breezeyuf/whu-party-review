@@ -21,6 +21,7 @@ export default function CrossReviewConfigPage() {
   const [users, setUsers] = useState([])
   const [usersError, setUsersError] = useState(null)
   const [usersLoading, setUsersLoading] = useState(false)
+  const [usersAttempt, setUsersAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [attempt, setAttempt] = useState(0)
@@ -86,14 +87,25 @@ export default function CrossReviewConfigPage() {
     setUsersError(null)
     setUsersLoading(true)
     // 互查员建在支部层级（org_id=支部），需按本学院下辖支部筛选，不能按学院 org_id 直接过滤
-    listUsers({ role: "CROSS_REVIEWER", page_size: 200 }).then((d) => {
+    const loadUsers = async () => {
+      const filters = { role: "CROSS_REVIEWER", is_active: true, page_size: 200 }
+      const first = await listUsers({ ...filters, page: 1 })
+      const people = [...(first.items || [])]
+      for (let page = 2; alive && people.length < (first.total || 0); page++) {
+        const response = await listUsers({ ...filters, page })
+        if (!response.items?.length) throw new Error("候选审核员列表不完整，请重试。")
+        people.push(...response.items)
+      }
+      return people
+    }
+    loadUsers().then(people => {
       const branchIds = new Set(
         orgs.filter((o) => o.org_type === "BRANCH" && String(o.parent_id) === String(collegeId)).map((o) => String(o.id)),
       )
-      if (alive) setUsers((d.items || []).filter((u) => (u.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && branchIds.has(String(grant.org_id)))))
+      if (alive) setUsers(people.filter((u) => (u.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && branchIds.has(String(grant.org_id)))))
     }).catch((e) => { if (alive) setUsersError(e) }).finally(() => { if (alive) setUsersLoading(false) })
     return () => { alive = false }
-  }, [collegeId, orgs])
+  }, [collegeId, orgs, usersAttempt])
 
   const rowFor = (branchId) => pairs.find((p) => String(p.target_branch_id) === String(branchId)) || { target_branch_id: branchId, reviewer_branch_id: "", reviewer_user_id: "" }
   const update = (branchId, patch) => {
@@ -149,17 +161,17 @@ export default function CrossReviewConfigPage() {
         被查支部不能由本支部互查；每名指定审核人只能分配给一个被查支部，且审核人必须属于所选互查支部。未配置的支部在初审通过后直接进入学院复审。
       </PageHeader>
       <div className="mb-4 flex flex-wrap gap-3">
-        <label className="form-control"><span className="label-text text-xs">发展批次</span><select className="select select-bordered select-sm" value={batchId} onChange={(e) => setBatchId(e.target.value)}>
+        <label className="form-control"><span className="label-text text-xs">发展批次</span><select className="select select-bordered select-sm" disabled={saving} value={batchId} onChange={(e) => setBatchId(e.target.value)}>
           {!batches.length && <option value="">暂无批次</option>}
           {batches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select></label>
-        <label className="form-control"><span className="label-text text-xs">学院</span><select className="select select-bordered select-sm" value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
+        <label className="form-control"><span className="label-text text-xs">学院</span><select className="select select-bordered select-sm" disabled={saving} value={collegeId} onChange={(e) => setCollegeId(e.target.value)}>
           {!colleges.length && <option value="">暂无学院</option>}
           {colleges.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select></label>
       </div>
       {pairsError && <ErrorState title="互查配对加载失败，当前不会保存空配置" error={pairsError} onRetry={() => setPairsAttempt((value) => value + 1)} />}
-      {usersError && <ErrorState title="指定审核人列表加载失败，请修复后再保存" error={usersError} onRetry={() => setAttempt((value) => value + 1)} />}
+      {usersError && <ErrorState title="指定审核人列表加载失败，请修复后再保存" error={usersError} onRetry={() => setUsersAttempt((value) => value + 1)} />}
       {!batches.length || !colleges.length ? <div className="surface-card p-4 text-sm text-base-content/60">需要先建立发展批次和学院，才能配置交叉互查。</div> : <div className="surface-card overflow-x-auto">
         {pairsLoading || usersLoading ? <div className="p-4 text-sm text-base-content/60" role="status">正在加载当前学院的互查配对与审核人…</div> : null}
         <table className="table table-sm">
@@ -171,7 +183,7 @@ export default function CrossReviewConfigPage() {
                 <tr key={b.id}>
                   <td>{b.name}</td>
                   <td>
-                    <select aria-label={`${b.name}的互查支部`} className="select select-bordered select-xs" disabled={pairsLoading || !!pairsError} value={row.reviewer_branch_id} onChange={(e) => {
+                    <select aria-label={`${b.name}的互查支部`} className="select select-bordered select-xs" disabled={saving || pairsLoading || !!pairsError} value={row.reviewer_branch_id} onChange={(e) => {
                       const reviewerBranchId = e.target.value
                       const reviewer = users.find((u) => String(u.id) === String(row.reviewer_user_id))
                       const hasGrant = reviewer?.roles?.some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === reviewerBranchId)
@@ -182,7 +194,7 @@ export default function CrossReviewConfigPage() {
                     </select>
                   </td>
                   <td>
-                    <select aria-label={`${b.name}的指定审核人`} className="select select-bordered select-xs" disabled={pairsLoading || !!pairsError || usersLoading || !!usersError || !row.reviewer_branch_id} value={row.reviewer_user_id} onChange={(e) => update(b.id, { reviewer_user_id: e.target.value })}>
+                    <select aria-label={`${b.name}的指定审核人`} className="select select-bordered select-xs" disabled={saving || pairsLoading || !!pairsError || usersLoading || !!usersError || !row.reviewer_branch_id} value={row.reviewer_user_id} onChange={(e) => update(b.id, { reviewer_user_id: e.target.value })}>
                       <option value="">支部内任一互查员</option>
                       {users.filter((u) => (u.roles || []).some((grant) => grant.role === "CROSS_REVIEWER" && String(grant.org_id) === String(row.reviewer_branch_id))).map((u) => {
                         const usedElsewhere = pairs.some((p) => String(p.target_branch_id) !== String(b.id) && String(p.reviewer_user_id) === String(u.id))

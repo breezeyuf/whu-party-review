@@ -37,7 +37,7 @@ export default function TimeRulesPage() {
     if (nodeEdit?.id) await timeNodes.update(nodeEdit.id, body)
     else await timeNodes.create(body)
     toast.success("节点已保存")
-    nodes.reload()
+    nodes.reload().catch(() => {})
   }
 
   const saveRule = async (form) => {
@@ -51,7 +51,7 @@ export default function TimeRulesPage() {
     if (ruleEdit?.id) await timeRules.update(ruleEdit.id, body)
     else await timeRules.create(body)
     toast.success("规则已保存")
-    rules.reload()
+    rules.reload().catch(() => {})
   }
 
   return (
@@ -108,7 +108,7 @@ export default function TimeRulesPage() {
             } },
             { key: "on", title: "状态", render: (r) => (
               writable
-                ? <input type="checkbox" className="toggle toggle-xs" checked={r.is_active !== false} onChange={async (e) => { await timeRules.update(r.id, { is_active: e.target.checked }); rules.reload() }} aria-label="启停" />
+                ? <input type="checkbox" className="toggle toggle-xs" checked={r.is_active !== false} onChange={async (e) => { await timeRules.update(r.id, { is_active: e.target.checked }); rules.reload().catch(() => {}) }} aria-label="启停" />
                 : (r.is_active === false ? "停用" : "启用")
             ) },
             { key: "op", title: "", render: (r) => writable && (
@@ -164,7 +164,7 @@ export default function TimeRulesPage() {
           <div className="mt-3"><JsonEditor value={params || { checks: [] }} onChange={(parsed) => setParams(parsed)} /></div>
         </details>
       </Modal>
-      <ConfirmDialog open={!!removeId} danger title="删除时间规则" message="确认删除？已有报告不受影响。" onClose={() => setRemoveId(null)} onConfirm={async () => { await timeRules.remove(removeId); setRemoveId(null); rules.reload() }} />
+      <ConfirmDialog open={!!removeId} danger title="删除时间规则" message="确认删除？已有报告不受影响。" onClose={() => setRemoveId(null)} onConfirm={async () => { await timeRules.remove(removeId); setRemoveId(null); rules.reload().catch(() => {}) }} />
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import * as authApi from "../api/auth"
 import { tokenStore } from "../api/client"
 import { identityFor, roleKey } from "../utils/identity"
+import { clearWorkflowDrafts } from "../utils/workflowDrafts"
 
 const AuthContext = createContext(null)
 
@@ -42,6 +43,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (username, password) => {
     // A previous account's role must never become the new account's identity.
+    clearWorkflowDrafts()
     tokenStore.clear()
     const data = await authApi.login(username, password)
     try {
@@ -56,8 +58,10 @@ export function AuthProvider({ children }) {
     }
   }, [refresh])
 
-  const logout = useCallback(async () => {
-    await authApi.logout()
+  const logout = useCallback(async ({ sessionInvalidated = false } = {}) => {
+    try { await authApi.logout() }
+    catch (error) { if (!sessionInvalidated) throw error }
+    clearWorkflowDrafts()
     tokenStore.clear()
     setUser(null)
     setNeedsIdentitySelection(false)

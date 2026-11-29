@@ -4,8 +4,15 @@ import { listBatches } from "../../api/batches"
 import { useAuth } from "../../context/AuthContext"
 import FilterBar from "../common/FilterBar"
 import { ErrorState } from "../common/States"
+import { validDate } from "../../utils/adminWorkflow"
 
-export default function StatsFilters({ value, onChange, exportMode = false }) {
+export function statsDateError({ date_from, date_to }) {
+  if ([date_from, date_to].some(value => value && !validDate(value))) return "请选择有效的起止日期。"
+  if (date_from && date_to && date_from > date_to) return "结束日期不能早于开始日期。"
+  return ""
+}
+
+export default function StatsFilters({ value, onChange, exportMode = false, dateError }) {
   const { activeRole } = useAuth()
   const options = useRequest(async () => {
     const [orgs, first] = await Promise.all([listOrgs({ flat: true }), listBatches({ page: 1, page_size: 100 })])
@@ -30,7 +37,8 @@ export default function StatsFilters({ value, onChange, exportMode = false }) {
       { key: "college_id", label: "学院", type: "select", options: colleges.map((o) => ({ code: o.id, name: o.name })) },
       ...(!exportMode ? [{ key: "branch_id", label: "支部", type: "select", options: branches.map((o) => ({ code: o.id, name: o.name })) }] : []),
       { key: "date_from", label: "开始日期", type: "date" },
-      { key: "date_to", label: "结束日期", type: "date" },
+      { key: "date_to", label: "结束日期", type: "date", invalid: !!dateError, describedBy: dateError ? "stats-date-error" : undefined },
     ]} />
+    {dateError && <p id="stats-date-error" role="alert" className="mb-4 text-sm text-error">{dateError}</p>}
   </div>
 }
