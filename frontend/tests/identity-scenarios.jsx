@@ -55,6 +55,8 @@ async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login"
     } else if (config.url === "/auth/demo-accounts") data = []
     else if (config.url === "/meta") data = FALLBACK_META
     else if (config.url === "/messages/unread-count") data = { count: 0 }
+    else if (config.url === "/settings") data = { ai: { model: "旧配置" } }
+    else if (config.url === "/settings/retention/materials") data = { items: [], total: 0 }
     else if (config.url === "/dashboard") data = { role: auth.activeRole.role, archive_id: null, todo: { to_review: 3 } }
     else if (config.url === "/my/archive") data = null
     else throw new Error(`不应加载此接口：${config.url}`)
@@ -257,7 +259,28 @@ export async function runIdentityScenarios() {
     assert.equal(router.state.location.pathname, "/profile")
     assert.equal(document.querySelector('input[type="password"]'), null)
   })
-  await test("退出失败保留当前界面并提示重试", async () => {
+  await test("配置有草稿时取消退出保留会话，确认后才调用退出", async () => {
+    const admin = { role: "SYS_ADMIN", org_id: 1 }
+    await mount({ roles: [admin], path: "/admin/settings", session: true })
+    const model = document.querySelector('[aria-label="模型名"]')
+    await fill(model, "未保存的演示模型")
+    await click(document.querySelector('button[aria-label="个人菜单"]'))
+    await click(button("退出登录"))
+    assert.match(text(), /配置尚未保存/)
+    assert.equal(requests.some(request => request.url === "/auth/logout"), false)
+    await click(button("取消"))
+    assert.equal(router.state.location.pathname, "/admin/settings")
+    assert.equal(model.value, "未保存的演示模型")
+    assert.ok(auth.user)
+    assert.equal(requests.some(request => request.url === "/auth/logout"), false)
+    const opener = document.querySelector('button[aria-label="个人菜单"]')
+    if (opener.getAttribute("aria-expanded") !== "true") await click(opener)
+    await click(button("退出登录"))
+    await click(button("放弃修改并离开"))
+    assert.equal(router.state.location.pathname, "/login")
+    assert.equal(requests.filter(request => request.url === "/auth/logout").length, 1)
+  })
+  await test("退出失败保留会话并提示重试", async () => {
     await mount({ session: true, failLogout: true })
     await click(document.querySelector('button[aria-label="个人菜单"]'))
     await click(button("退出登录"))
