@@ -8,7 +8,9 @@ import IssueResponseForm from "../../components/student/IssueResponseForm"
 import RecheckSummary from "../../components/review/RecheckSummary"
 import NoticePreview from "../../components/notice/NoticePreview"
 import { Loading, ErrorState } from "../../components/common/States"
+import WriteOutcome from "../../components/common/WriteOutcome"
 import { useRequest } from "../../hooks/useRequest"
+import { usePendingWorkflowWrite, writeNeedsVerification } from "../../hooks/usePendingWorkflowWrite"
 import { myArchive } from "../../api/archives"
 import { listIssues } from "../../api/issues"
 import { getNotice, listNotices } from "../../api/notices"
@@ -53,6 +55,10 @@ export default function RectificationPage() {
   const [replyWork, setReplyWork] = useState({})
   const { user } = useAuth()
   const replyDrafts = useMemo(() => workflowDrafts(user?.id ? `${user.id}:student` : null), [user?.id])
+  const writeScope = user?.id && subId ? `${user.id}:student-submit:${subId}` : null
+  const submitWrite = usePendingWorkflowWrite(writeScope)
+  const [checkingSubmit, setCheckingSubmit] = useState(false)
+  const [submitFeedback, setSubmitFeedback] = useState(null)
   const requestLock = useRef(false)
   const sub = subReq.data
   const reportId = sub?.latest_report?.id
@@ -103,13 +109,43 @@ export default function RectificationPage() {
       </> : <Loading label="通知" />}
   </section>
 
+  const checkSubmit = async (attempt) => {
+    if (!attempt) return
+    setCheckingSubmit(true)
+    try {
+      const latest = await getSubmission(subId)
+      if (!submitWrite.isCurrent()) return
+      subReq.setData(latest)
+      submitWrite.remember(null)
+      setSubmitFeedback({
+        scope: writeScope,
+        message: latest.round_no > attempt.round
+          ? "已核对：材料已重新提交。请在「我的发展进度」查看最新环节。"
+          : latest.status === "RETURNED" && latest.can?.submit
+            ? "已核对：当前仍待重新提交。整改说明已保留，可以核对后重试。"
+            : "已核对：当前状态已更新，请以办理进度为准。",
+      })
+    } catch { /* Keep the pending write until the server can be reached. */ }
+    finally { setCheckingSubmit(false) }
+  }
+  const submitOutcome = <WriteOutcome
+    pending={submitWrite.pending && !busy ? "尚未确认重新提交结果。请先核对最新状态，避免重复提交。" : null}
+    message={submitFeedback?.scope === writeScope ? submitFeedback?.message : null}
+    checking={checkingSubmit}
+    onCheck={() => checkSubmit(submitWrite.pending)}
+  />
+
   const resubmit = async () => {
-    if (requestLock.current || submitReason || sub?.status !== "RETURNED") return
+    if (requestLock.current || submitWrite.pending || submitReason || sub?.status !== "RETURNED") return
     requestLock.current = true
     setBusy(true)
     setError("")
+    setSubmitFeedback(null)
+    const attempt = { round: sub.round_no }
+    submitWrite.remember(attempt)
     try {
       const res = await submitSubmission(subId, {})
+      submitWrite.remember(null)
       if (res?.submission) subReq.setData(res.submission)
       if (res?.recheck_job_id) {
         setFinishedJobId(null)
@@ -118,8 +154,12 @@ export default function RectificationPage() {
       toast.success("已重新提交，系统正在自动复核")
       refresh()
     } catch (e) {
-      setError(e.message || "还不能重新提交")
-      refresh()
+      if (writeNeedsVerification(e)) await checkSubmit(attempt)
+      else {
+        submitWrite.remember(null)
+        setError(e.message || "还不能重新提交")
+        refresh()
+      }
     } finally {
       setBusy(false)
       requestLock.current = false
@@ -133,6 +173,7 @@ export default function RectificationPage() {
   if (subReq.error) return <div>{noticePreview}<ErrorState error={subReq.error} onRetry={() => subReq.reload().catch(() => {})} /></div>
   if (requestedNotice && (!notice || historicNotice)) return <div>
     <PageHeader title="整改中心" />
+    {submitOutcome}
     {noticePreview}
   </div>
   const allIssues = issueReq.data?.items || []
@@ -146,10 +187,11 @@ export default function RectificationPage() {
 
   return (
     <div>
-      <PageHeader title="整改中心" extra={returned && <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!submitReason} onClick={resubmit}>{busy ? "重新提交中…" : "重新提交"}</button>}>
+      <PageHeader title="整改中心" extra={returned && <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!submitWrite.pending || !!submitReason} onClick={resubmit}>{busy ? "重新提交中…" : "重新提交"}</button>}>
         {returned ? `第 ${sub.round_no} 轮待处理。逐条回复已确认的问题后重新提交，系统会自动复核。` : "查看整改回复与复核记录；当前办理状态以页面提示为准。"}
       </PageHeader>
       {noticePreview}
+      {submitOutcome}
       <StudentFlowGuide submission={sub} issues={allIssues} groups={materialsReq.data || []} ready={!!issueReq.data && !!materialsReq.data && !issueReq.error && !materialsReq.error && !subReq.loading} taskPending={taskPending || replyBusy} source="rectification" blockedReason={returned ? (replyBusy ? "正在保存整改或解析新版本，请等待完成。" : submitReason) : ""}/>
       {error && <div className="alert alert-error mb-3 text-sm">{error}</div>}
       {materialsReq.error && <ErrorState error={materialsReq.error} onRetry={() => materialsReq.reload().catch(() => {})} />}

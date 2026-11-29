@@ -1368,6 +1368,29 @@ export async function runUiScenarios() {
     assert.equal(document.querySelector('[aria-label="整改问题范围"]'), null)
   })
 
+  await test("整改重提已写入但响应丢失时，核对轮次并移除重复提交入口", async () => {
+    let saved = false
+    const returned = { ...baseSubmission, status: "RETURNED", round_no: 1 }
+    await mount(<RectificationPage />, {
+      path: "/my/rectification",
+      handler: config => {
+        if (config.url === "/submissions/101") {
+          return saved ? { ...returned, status: "BRANCH_REVIEW", round_no: 2, can: { submit: false } } : returned
+        }
+        if (config.url === "/submissions/101/submit") {
+          saved = true
+          throw new Error("Network Error")
+        }
+      },
+    })
+    assert.equal(button("重新提交")?.disabled, false)
+    await click(button("重新提交"))
+    assert.match(text(), /已核对：材料已重新提交/)
+    assert.doesNotMatch(text(), /Network Error/)
+    assert.equal(button("重新提交"), undefined)
+    assert.equal(requests.filter(request => request.url === "/submissions/101/submit").length, 1)
+  })
+
   await test("材料列表直接删除有确认，取消不请求，审核中隐藏删除", async () => {
     let removed = false
     const handler = (config) => {
@@ -1848,6 +1871,58 @@ export async function runUiScenarios() {
     assert.equal(button("通过")?.disabled, false)
     assert.match(text(), /已确认、修改或驳回的关键问题不拦截，单份与批量一致/)
     assert.doesNotMatch(text(), /批量通过会拒绝/)
+  })
+
+  await test("审核通过响应丢失且首次核对失败时，重新进入页面仍要求先核对", async () => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
+    const storage = window.sessionStorage
+    Object.defineProperty(globalThis, "sessionStorage", { value: storage, configurable: true })
+    try {
+      let saved = false
+      let rejectNextRead = false
+      let writes = 0
+      const branchReview = { ...baseSubmission, status: "BRANCH_REVIEW", level: "BRANCH", round_no: 2, can: { review: true } }
+      const options = {
+        path: "/review/submissions/101",
+        pattern: "/review/submissions/:id",
+        roleCode: "BRANCH_REVIEWER",
+        handler: config => {
+          if (config.url === "/submissions/101/review") {
+            writes++
+            saved = true
+            rejectNextRead = true
+            throw new Error("Network Error")
+          }
+          if (config.url === "/submissions/101") {
+            if (rejectNextRead) {
+              rejectNextRead = false
+              throw new Error("首次核对超时")
+            }
+            return saved ? { ...branchReview, status: "COLLEGE_REVIEW", level: "COLLEGE", can: { review: false } } : branchReview
+          }
+        },
+      }
+      await mount(<ReviewWorkspacePage />, options)
+      await input(document.querySelector('[aria-label="审核意见"]'), "演示意见保留")
+      await click(button("通过"))
+      await click(button("确认通过"))
+      assert.match(text(), /尚未确认审核结果/)
+      assert.equal(button("通过")?.disabled, true)
+      assert.equal(document.querySelector("dialog[open]"), null)
+
+      await mount(<ReviewWorkspacePage />, options)
+      assert.match(text(), /尚未确认审核结果/)
+      assert.equal(button("通过"), undefined)
+      await click(button("核对最新状态"))
+      assert.match(text(), /已核对审核状态/)
+      assert.equal(button("核对最新状态"), undefined)
+      assert.equal(button("通过"), undefined)
+      assert.equal(writes, 1)
+    } finally {
+      storage.clear()
+      if (previous) Object.defineProperty(globalThis, "sessionStorage", previous)
+      else delete globalThis.sessionStorage
+    }
   })
 
   await test("审计日志加载失败可重试，ZIP 导入动作显示中文名", async () => {

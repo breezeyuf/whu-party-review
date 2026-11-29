@@ -5,7 +5,7 @@ import { levelName } from "../../utils/format"
 import { workflowDrafts } from "../../utils/workflowDrafts"
 import { PASS_RULE_TEXT, passBlockReason, reportBlockReason, sameId } from "../../utils/review"
 
-export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, draftScope, onPass, onReturn, onFile, onHandover }) {
+export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, draftScope, awaitingPass = false, onPass, onReturn, onFile, onHandover }) {
   const meta = useMeta()
   const can = submission?.can || {}
   const level = submission?.level
@@ -107,10 +107,10 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
       {returning && can.review && returnReason && <p className="text-xs text-base-content/60">{returnReason}</p>}
       <div className="flex flex-wrap justify-end gap-2 border-t border-base-300 pt-3">
         {can.review && !returning && (
-          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => { setReturning(true); setError("") }}>退回整改</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy || awaitingPass} onClick={() => { setReturning(true); setError("") }}>退回整改</button>
         )}
         {can.review && returning && (
-          <button type="button" className="btn btn-error btn-sm" disabled={busy || !!returnReason} onClick={() => wrap(async () => {
+          <button type="button" className="btn btn-error btn-sm" disabled={busy || awaitingPass || !!returnReason} onClick={() => wrap(async () => {
             const result = await onReturn({ level, decision: "return", comment, issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id })
             if (result !== false) clearDecisionDraft()
           })}>
@@ -119,7 +119,7 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
         )}
         {returning && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReturning(false)}>取消退回</button>}
         {can.review && level !== "ORG" && (
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!passReason} onClick={() => setPendingAction("pass")}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy || awaitingPass || !!passReason} onClick={() => setPendingAction("pass")}>
             通过
           </button>
         )}

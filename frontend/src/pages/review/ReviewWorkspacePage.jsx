@@ -14,7 +14,9 @@ import TimelineView from "../../components/archive/TimelineView"
 import RecheckSummary from "../../components/review/RecheckSummary"
 import { DemoBadge } from "../../components/common/Badges"
 import { Loading, ErrorState } from "../../components/common/States"
+import WriteOutcome from "../../components/common/WriteOutcome"
 import { useRequest } from "../../hooks/useRequest"
+import { usePendingWorkflowWrite, writeNeedsVerification } from "../../hooks/usePendingWorkflowWrite"
 import { getSubmission, reviewRecords, reviewSubmission, fileSubmission } from "../../api/submissions"
 import { addIssue, listIssues } from "../../api/issues"
 import { aiCheck, completeness, getReport, postHandover } from "../../api/reports"
@@ -159,6 +161,9 @@ export default function ReviewWorkspacePage() {
   const [noticeId, setNoticeId] = useState(null)
   const [decisionConflict, setDecisionConflict] = useState(null)
   const conflictScope = `${user?.id}:${roleKey}:${id}`
+  const passWrite = usePendingWorkflowWrite(user?.id ? `${user.id}:review-pass:${roleKey}:${id}` : null)
+  const [checkingPass, setCheckingPass] = useState(false)
+  const [passFeedback, setPassFeedback] = useState(null)
   const staleDecision = decisionConflict?.scope === conflictScope ? decisionConflict : null
   const conflictRef = useRef(null)
   const unsentOpinion = useRef(null)
@@ -259,6 +264,44 @@ export default function ReviewWorkspacePage() {
     toast.success(successMessage)
     await refreshAll()
     return result
+  }
+
+  const checkPass = async (attempt) => {
+    if (!attempt) return
+    setCheckingPass(true)
+    try {
+      const latest = await getSubmission(id)
+      if (!passWrite.isCurrent()) return
+      const sameStep = latest.status === attempt.status && latest.round_no === attempt.round &&
+        latest.latest_report?.id === attempt.report && latest.can?.review
+      subReq.setData(latest)
+      passWrite.remember(null)
+      setPassFeedback({ scope: conflictScope, message: sameStep
+        ? "已核对：提交包仍在当前审核环节。审核意见已保留，可以核对后重试。"
+        : `已核对审核状态：当前环节为「${statusName(meta, latest.status)}」。请在审核记录中核对最终意见。` })
+      if (sameStep) issueReq.reload().catch(() => {})
+      if (tab === "trail") trailReq.reload().catch(() => {})
+    } catch { /* Keep the pending write until the server can be reached. */ }
+    finally { setCheckingPass(false) }
+  }
+
+  const passSubmission = async (body) => {
+    if (passWrite.pending) return false
+    const attempt = { status: sub.status, round: sub.round_no, report: latestReportId }
+    setPassFeedback(null)
+    passWrite.remember(attempt)
+    try {
+      const result = await saveDecision(reviewSubmission, body, "已通过并流转至下一层级")
+      passWrite.remember(null)
+      return result
+    } catch (error) {
+      if (writeNeedsVerification(error)) {
+        await checkPass(attempt)
+        return false
+      }
+      passWrite.remember(null)
+      throw error
+    }
   }
 
   const needsAiCheck = !!sub?.can?.ai_check && !!reportBlockReason(sub) && !["QUEUED", "RUNNING"].includes(sub?.ai_status)
@@ -449,6 +492,12 @@ export default function ReviewWorkspacePage() {
           </div>
         </div></section>
       <section ref={decisionSection} id="review-decision" tabIndex={-1} aria-label="审核结论" className="review-decision">
+        {!snapshotMode && <WriteOutcome
+          pending={passWrite.pending ? "尚未确认审核结果。请先核对最新状态，避免重复审核。" : null}
+          message={passFeedback?.scope === conflictScope ? passFeedback.message : null}
+          checking={checkingPass}
+          onCheck={() => checkPass(passWrite.pending)}
+        />}
         {snapshotMode ? <div className="surface-card p-4 text-sm" role="status">
           <p className="mb-2 font-medium">历史报告模式：审核决定只针对最新报告。</p>
           <button type="button" className="btn btn-outline btn-sm mt-3" onClick={backToLatestReport}>返回最新报告</button>
@@ -473,7 +522,8 @@ export default function ReviewWorkspacePage() {
           draftScope={user?.id ? `${user.id}:review:${roleKey}:${id}:${sub.round_no || 0}:${reportId || 0}:${sub.status}` : null}
           issues={issueReq.data?.items || []}
           issuesReady={!!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading && !subReq.error}
-          onPass={(body) => saveDecision(reviewSubmission, body, "已通过并流转至下一层级")}
+          awaitingPass={!!passWrite.pending}
+          onPass={passSubmission}
           onReturn={async (body) => {
             const result = await saveDecision(reviewSubmission, body, "已退回并发送整改通知")
             if (result === false) return false

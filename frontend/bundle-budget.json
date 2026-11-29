@@ -34,7 +34,7 @@
     "src/pages/review/CrossReviewConfigPage.jsx": 126.01,
     "src/pages/review/JobsPage.jsx": 146.34,
     "src/pages/review/ReviewTasksPage.jsx": 148.91,
-    "src/pages/review/ReviewWorkspacePage.jsx": 165.24,
+    "src/pages/review/ReviewWorkspacePage.jsx": 166.09,
     "src/pages/rules/CheckRulesPage.jsx": 142.96,
     "src/pages/rules/ChecklistsPage.jsx": 141.15,
     "src/pages/rules/MaterialTypesPage.jsx": 146.58,
@@ -48,7 +48,7 @@
     "src/pages/stats/StatsOverviewPage.jsx": 143.85,
     "src/pages/student/MyMaterialsPage.jsx": 153.19,
     "src/pages/student/MyProgressPage.jsx": 145.28,
-    "src/pages/student/RectificationPage.jsx": 156.49,
+    "src/pages/student/RectificationPage.jsx": 157.32,
     "src/pages/student/SelfCheckPage.jsx": 156.08
   }
 }
