@@ -338,10 +338,13 @@ export default function ReviewWorkspacePage() {
         <section id="review-materials" className="surface-card p-4 review-preview">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold">材料原文</h2>
-            <button ref={previewToggle} type="button" className="review-preview-toggle btn btn-outline btn-xs"
-              aria-expanded={previewOpen} aria-controls="review-preview-content" onClick={() => setPreviewOpen(!previewOpen)}>
-              {previewOpen ? "收起原文" : "展开原文"}
-            </button>
+            <div className="flex flex-wrap items-center gap-1">
+              {previewOpen && <button type="button" className="review-preview-toggle btn btn-ghost btn-xs" onClick={returnToReview}>{activeIssue ? "返回当前问题" : "返回核对区"}</button>}
+              <button ref={previewToggle} type="button" className="review-preview-toggle btn btn-outline btn-xs"
+                aria-expanded={previewOpen} aria-controls="review-preview-content" onClick={() => setPreviewOpen(!previewOpen)}>
+                {previewOpen ? "收起原文" : "展开原文"}
+              </button>
+            </div>
           </div>
           {locationNote && <p className="mt-2 text-xs text-warning" role="status">{locationNote}</p>}
           <div id="review-preview-content" className={`review-preview-content mt-3 ${previewOpen ? "" : "is-collapsed"}`}>
@@ -367,11 +370,10 @@ export default function ReviewWorkspacePage() {
             />
           ) : <p className="text-sm text-base-content/50">{materials.length ? "请选择当前提交包中的材料。" : "该提交包还没有材料。"}</p>}
           </div>
-          <button type="button" className="review-preview-toggle btn btn-ghost btn-xs mt-2" onClick={returnToReview}>{activeIssue ? "返回当前问题" : "返回核对区"}</button>
           </div>
         </section>
         <div>
-        <section ref={reviewIssues} id="review-issues" tabIndex={-1}>
+        <section ref={reviewIssues} id="review-issues" tabIndex={-1} className="review-inspection surface-card">
           <ContentTabs items={TABS} value={tab} onChange={selectTab} label="工作区内容" idPrefix="review-tabs" />
           <div className="review-issues-pane">
           <div role="tabpanel" id="review-tabs-panel-issues" aria-labelledby="review-tabs-issues" hidden={tab !== "issues"}>

@@ -15,7 +15,7 @@ export default function IssueCard({ issue, active, onSelect, actions, footer }) 
     issue.needs_human_judgement ? "需人工核实" : "", issue.is_new_in_recheck ? "本轮新增" : ""].filter(Boolean)
   return (
     <article id={`issue-${issue.id}`} tabIndex={active ? -1 : undefined}
-      className={`surface-card min-w-0 p-3 [overflow-wrap:anywhere] ${onSelect ? "cursor-pointer" : ""} ${active ? "border-primary" : ""}`}
+      className={`surface-card issue-card min-w-0 p-3 [overflow-wrap:anywhere] ${onSelect ? "cursor-pointer" : ""} ${active ? "border-primary is-active" : ""}`}
       onClick={onSelect ? (event) => onSelect(issue, event.currentTarget.querySelector("button[aria-pressed]")) : undefined}
     >
       <div className="flex flex-wrap items-center gap-1.5">
@@ -23,35 +23,38 @@ export default function IssueCard({ issue, active, onSelect, actions, footer }) 
         <span className="text-xs leading-relaxed text-base-content/60">{notes.join(" · ")}</span>
       </div>
       {onSelect ? (
-        <button type="button" className="mt-2 text-left text-sm font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-pressed={Boolean(active)} onClick={e => { e.stopPropagation(); onSelect(issue, e.currentTarget) }}>
+        <button type="button" className="issue-title mt-2 text-left text-sm font-medium hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" aria-pressed={Boolean(active)} onClick={e => { e.stopPropagation(); onSelect(issue, e.currentTarget) }}>
           {display.title}
         </button>
-      ) : <h3 className="mt-2 text-sm font-medium">{display.title}</h3>}
-      <p className="mt-1 text-xs leading-relaxed text-base-content/75">{display.description}</p>
+      ) : <h3 className="issue-title mt-2 text-sm font-medium">{display.title}</h3>}
+      <p className="issue-description mt-1 text-xs leading-relaxed text-base-content/75">{display.description}</p>
       {(issue.actual_value || issue.expected_value || issue.rule_basis || issue.location?.snippet || issue.material_version_id || issue.rule_code) && <details className="plain-disclosure mt-2" onToggle={e => setEvidenceOpen(e.currentTarget.open)} onClick={(event) => event.stopPropagation()}>
-        <summary className="btn btn-outline btn-xs">{evidenceOpen ? "收起依据" : "查看依据"}</summary>
-        <div className="details-content">
-        {issue.rule_code && <p className="mono text-xs text-base-content/55">规则 {issue.rule_code}</p>}
-      {(issue.actual_value || issue.expected_value) && (
-        <p className="mt-1 text-xs">
-          <span className="text-base-content/50">实际 </span>{issue.actual_value || "—"}
-          <span className="mx-1 text-base-content/30">/</span>
-          <span className="text-base-content/50">要求 </span>{issue.expected_value || "—"}
-        </p>
-      )}
-      {issue.rule_basis && <p className="mt-1 text-xs text-base-content/55">依据：{issue.rule_basis}</p>}
-      {issue.location?.snippet && <p className="mt-1 text-xs text-base-content/60">原文：“{issue.location.snippet}”</p>}
-      {issue.material_version_id && <p className="mt-1 text-xs text-base-content/60">定位版本 #{issue.material_version_id}{issue.location?.page_no ? ` · 第 ${issue.location.page_no} 页` : ""}</p>}
+        <summary className="issue-evidence-toggle btn btn-outline btn-xs">{evidenceOpen ? "收起依据" : "查看依据"}</summary>
+        <div className="details-content issue-evidence-body">
+          {issue.rule_code && <p className="mono text-xs text-base-content/55">规则 {issue.rule_code}</p>}
+          {(issue.actual_value || issue.expected_value) && (
+            <p className="issue-facts mt-1 text-xs">
+              <span><strong className="font-medium text-base-content/65">实际 </strong>{issue.actual_value || "—"}</span>
+              <span className="issue-fact-separator mx-1 text-base-content/30">/</span>
+              <span><strong className="font-medium text-base-content/65">要求 </strong>{issue.expected_value || "—"}</span>
+            </p>
+          )}
+          {issue.rule_basis && <p className="mt-1 text-xs text-base-content/65">依据：{issue.rule_basis}</p>}
+          {issue.location?.snippet && <figure className="issue-quote mt-1 text-xs text-base-content/70">
+            <figcaption className="issue-reading-label inline">原文：</figcaption>
+            <blockquote className="issue-quote-text inline">“{issue.location.snippet}”</blockquote>
+          </figure>}
+          {issue.material_version_id && <p className="mt-1 text-xs text-base-content/65">定位版本 #{issue.material_version_id}{issue.location?.page_no ? ` · 第 ${issue.location.page_no} 页` : ""}</p>}
         </div>
       </details>}
       {issue.suggestion && (
-        <div className="mt-2 rounded bg-base-200 px-2 py-1.5 text-xs">
-          <span className="text-base-content/50">修改建议 </span>{display.suggestion}
+        <div className="issue-suggestion mt-2 rounded bg-base-200 px-2 py-1.5 text-xs">
+          <span className="issue-reading-label text-base-content/65">修改建议 </span><span className="issue-suggestion-text">{display.suggestion}</span>
         </div>
       )}
       {issue.review_note && <p className="mt-1 text-xs text-base-content/65">人工处理说明：{issue.review_note}</p>}
       {issue.response_type && <div className="mt-2 rounded bg-info/10 px-2 py-1.5 text-xs"><span className="font-medium">学生整改回复 · {issue.response_type === "MODIFIED" ? "已修改" : "情况说明"}</span><p className="mt-1 whitespace-pre-wrap">{issue.response_text || "学生已提交整改版本。"}</p></div>}
-      {actions && <div className="mt-2 flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>{actions}</div>}
+      {actions && <div className="issue-card-actions mt-2" onClick={(e) => e.stopPropagation()}>{actions}</div>}
       {footer && <div className="mt-2" onClick={(e) => e.stopPropagation()}>{footer}</div>}
     </article>
   )

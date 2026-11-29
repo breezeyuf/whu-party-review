@@ -351,12 +351,40 @@ main > * {
 .review-grid { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:24px; align-items:start; }
 .review-preview { min-width:0; position:sticky; top:92px; }
 .review-preview .preview-scroll { max-height:calc(100vh - 250px); overflow:auto; }
-.review-issues-pane { max-height:65vh; overflow:auto; padding:2px 3px 8px 0; }
+.review-inspection { min-width:0; padding:12px; }
+.review-issues-pane { max-height:clamp(26rem, calc(100vh - 220px), 48rem); overflow:auto; padding:2px 4px 8px 0; }
+.review-workspace .issue-card { padding:16px; }
+.review-workspace .issue-card.is-active {
+  border-color:color-mix(in oklab,var(--color-info) 46%,var(--color-base-300));
+  box-shadow:inset 3px 0 var(--color-info);
+}
+.review-workspace .issue-title { display:block; font-size:0.9375rem; font-weight:600; line-height:1.5; }
+.review-workspace button.issue-title:hover { color:var(--color-info); }
+.review-workspace .issue-description { font-size:0.875rem; line-height:1.65; white-space:pre-wrap; }
+.review-workspace .issue-evidence-toggle, .review-workspace .issue-action {
+  border-color:transparent; background:transparent; padding-inline:8px;
+}
+.review-workspace .issue-evidence-toggle:hover, .review-workspace .issue-action:not(:disabled):hover {
+  background:var(--color-base-200); color:var(--color-base-content);
+}
+.review-workspace .plain-disclosure > .issue-evidence-body { margin-top:4px; padding:8px 12px; border:1px solid var(--color-base-300); border-radius:6px; }
+.review-workspace .issue-facts { display:grid; gap:4px; }
+.review-workspace .issue-fact-separator { display:none; }
+.review-workspace .issue-reading-label { display:block; font-weight:600; color:var(--color-base-content); }
+.review-workspace .issue-quote-text, .review-workspace .issue-suggestion-text { display:block; margin-top:4px; font-size:0.8125rem; line-height:1.65; white-space:pre-wrap; }
+.review-workspace .issue-suggestion { padding:8px 12px; }
+.review-workspace .issue-card-actions { margin-top:12px; padding-top:6px; border-top:1px solid var(--color-base-200); }
+.review-workspace .material-location { border-color:color-mix(in oklab,var(--color-info) 56%,var(--color-base-300)); background:transparent; }
+.review-workspace .material-location[data-active="true"] { border-color:var(--color-info); background:color-mix(in oklab,var(--color-info) 8%,transparent); }
 .review-material-select { width:100%; margin-bottom:12px; }
 .review-preview .review-preview-toggle { display: none; }
-@media (max-width: 680px) {
+@media (max-width: 1199px) {
   .review-preview .review-preview-toggle { display: inline-flex; }
   .review-preview-content.is-collapsed { display: none; }
+}
+@media (max-width: 680px) {
+  .review-inspection { padding:8px; }
+  .review-workspace .issue-card { padding:12px; }
 }
 .review-decision { scroll-margin-top:90px; margin-top:20px; }
 #review-materials, #review-issues { scroll-margin-top:90px; }

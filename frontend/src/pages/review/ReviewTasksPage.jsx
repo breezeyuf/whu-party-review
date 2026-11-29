@@ -5,12 +5,12 @@ import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
 import ContentTabs from "../../components/common/ContentTabs"
 import DataTable, { Pager } from "../../components/common/DataTable"
-import { DemoBadge, RecoBadge, StatusBadge } from "../../components/common/Badges"
+import { DemoBadge } from "../../components/common/Badges"
 import { usePagination } from "../../hooks/usePagination"
 import { useRequest } from "../../hooks/useRequest"
 import { listSubmissions, batchReview } from "../../api/submissions"
 import { batchAiCheck, completionNotices } from "../../api/reports"
-import { daysLeftText, issueCountsText } from "../../utils/format"
+import { daysLeftText, issueCountsText, recoName, statusName } from "../../utils/format"
 import { useToast } from "../../context/ToastContext"
 import { useAuth } from "../../context/AuthContext"
 import { useMeta } from "../../context/MetaContext"
@@ -99,6 +99,7 @@ function ReviewQueue({ activeRole, draftScope }) {
   }, [batchMode])
 
   const rows = req.data?.items || []
+  const stageLabel = (row) => row.stage_name || meta.stages?.find(stage => stage.code === row.stage_code)?.name
   const selectedIds = new Set(selected)
   const selectedOnPage = rows.filter(row => selectedIds.has(row.id)).length
   const toggleRows = (changedRows, checked) => updateBatch(current => {
@@ -237,6 +238,7 @@ function ReviewQueue({ activeRole, draftScope }) {
           <fieldset disabled={busy} className="min-w-0">
           <DataTable
             scrollLabel="审核任务列表"
+            scrollHintClassName={batchMode ? "" : "min-[390px]:hidden"}
             loading={req.loading}
             loadingLabel="正在加载待办…"
             error={loadError}
@@ -253,29 +255,29 @@ function ReviewQueue({ activeRole, draftScope }) {
             sort={query.sort}
             onSort={(key) => setQuery({ sort: query.sort === key ? `-${key}` : key })}
             columns={[
-              { key: "student", title: "学生", className: "min-w-36", render: (r) => (
-                <div>
-                  <span className="font-medium">{r.student_name}</span>
+              { key: "student", title: "学生", className: "min-w-28 sm:min-w-40", render: (r) => (
+                <div className="space-y-1">
+                  <Link className="link link-hover font-semibold text-info [overflow-wrap:anywhere]" to={`/review/submissions/${r.id}`} state={{ reviewQueue: search }}
+                    aria-label={`打开材料，${studentKey(r) || `提交包 #${r.id}`}`}>{r.student_name || r.student_no || `提交包 #${r.id}`}</Link>{" "}
                   <DemoBadge show={r.is_demo} />
-                  <div className="mono mt-0.5 text-xs text-base-content/65">{[r.student_no, r.branch_name].filter(Boolean).join(" · ")}</div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <Link className="btn btn-outline btn-xs whitespace-nowrap" to={`/review/submissions/${r.id}`} state={{ reviewQueue: search }}>打开材料<span className="sr-only">，{studentKey(r)}</span></Link>
-                    <div className="sm:hidden"><StatusBadge code={r.status} soft /></div>
-                    {r.days_left != null && r.days_left <= 0 && <span className="text-xs text-error sm:hidden">{daysLeftText(r.days_left)}</span>}
+                  <div className="text-xs leading-snug text-base-content/70">
+                    <span className="mono whitespace-nowrap">{r.student_no}</span>{r.branch_name && <span> · {r.branch_name}</span>}
                   </div>
+                  <div className="text-xs text-base-content/75 sm:hidden">{[stageLabel(r), statusName(meta, r.status)].filter(Boolean).join(" · ")}</div>
+                  {r.days_left != null && r.days_left <= 0 && <p className="text-xs font-semibold text-error min-[390px]:hidden">{daysLeftText(r.days_left)}</p>}
                 </div>
               ) },
-              { key: "stage", title: "阶段", className: "min-w-24 whitespace-nowrap", render: (r) => r.stage_name || (meta.stages || []).find((s) => s.code === r.stage_code)?.name },
-              { key: "status", title: "状态", className: "hidden sm:table-cell", render: (r) => <StatusBadge code={r.status} soft /> },
-              { key: "ai", title: "需要关注", className: "min-w-40", sortKey: "issue_count", render: (r) => (
-                <div className="flex flex-col gap-1">
-                  {["QUEUED", "RUNNING", "FAILED"].includes(r.ai_status) && <span className={`text-xs ${r.ai_status === "FAILED" ? "text-error" : "text-warning"}`}>{({ QUEUED: "检查排队中", RUNNING: "检查运行中", FAILED: "检查失败" })[r.ai_status]}</span>}
-                  <RecoBadge code={r.effective_recommendation || r.recommendation} soft />
-                  {r.handover_status === "REQUIRED" && <span className="text-xs text-base-content/65">待人工审核</span>}
-                  <span className="text-xs text-base-content/65">{issueCountsText(r.issue_counts)}</span>
+              { key: "stage", title: "阶段", className: "hidden min-w-24 sm:table-cell", render: stageLabel },
+              { key: "status", title: "状态", className: "hidden whitespace-nowrap sm:table-cell", render: (r) => <span className="text-xs text-base-content/75">{statusName(meta, r.status)}</span> },
+              { key: "ai", title: "需要关注", className: "min-w-28 sm:min-w-32", sortKey: "issue_count", render: (r) => (
+                <div className="space-y-1 text-xs leading-snug">
+                  {["QUEUED", "RUNNING", "FAILED"].includes(r.ai_status) && <p className={r.ai_status === "FAILED" ? "font-semibold text-error" : "text-base-content/75"}>{({ QUEUED: "检查排队中", RUNNING: "检查运行中", FAILED: "检查失败" })[r.ai_status]}</p>}
+                  {r.handover_status === "REQUIRED" && <p className="font-medium">待人工审核</p>}
+                  {(r.effective_recommendation || r.recommendation) && <p className="text-base-content/75">{recoName(meta, r.effective_recommendation || r.recommendation)}</p>}
+                  <p className="text-base-content/70">{issueCountsText(r.issue_counts)}</p>
                 </div>
               ) },
-              { key: "days", title: "截止", className: "whitespace-nowrap", sortKey: "days_left", render: (r) => <span className={`text-xs ${r.days_left < 0 ? "text-error" : ""}`}>{daysLeftText(r.days_left)}</span> },
+              { key: "days", title: "截止", className: "whitespace-nowrap", sortKey: "days_left", render: (r) => <span className={`text-xs ${r.days_left != null && r.days_left <= 0 ? "font-semibold text-error" : ""}`}>{daysLeftText(r.days_left)}</span> },
             ]}
           />
           </fieldset>

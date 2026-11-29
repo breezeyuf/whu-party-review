@@ -119,7 +119,7 @@ export default function MyMaterialsPage() {
     : returned ? "按审核意见补充材料，再到整改中心回复并重新提交。"
       : !editable ? "材料已提交审核，退回后可上传新版本。"
         : pending > 0 ? `${pending} 份材料正在解析，结果会自动刷新。`
-          : missingItems > 0 ? "先补齐清单中的材料，再完成自查。" : "材料准备完成后，发起自查并核对结果。"
+          : missingItems > 0 ? "补齐清单后，完成自查并提交审核。" : "完成自查并核对结果后，即可提交审核。"
 
   return (
     <div>
@@ -137,14 +137,13 @@ export default function MyMaterialsPage() {
       </label>}>{stageName}</PageHeader>
       <section className="surface-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4" aria-label="材料办理状态">
         <div className="min-w-0" role="status">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            {history ? <span>历史阶段 · {stageName}</span> : sub?.status ? <StatusBadge code={sub.status} soft /> : <span>准备材料</span>}
-            {!history && !mats.loading && !mats.error && missingItems > 0 && <span className="text-error">还有 {missingItems} 项材料待补</span>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {!history && !mats.loading && !mats.error && missingItems > 0 && <p className="text-base font-semibold">还有 {missingItems} 项材料待补</p>}
+            {history ? <p className="text-base font-semibold">历史阶段 · {stageName}</p> : sub?.status ? <StatusBadge code={sub.status} soft /> : <span className="text-sm font-medium">准备材料</span>}
           </div>
-          <p className="mt-1 text-sm text-base-content/65">{instruction}</p>
+          <p className="mt-1 text-sm leading-relaxed text-base-content/75">{instruction}</p>
+          {editable && <p className="mt-1 text-xs text-base-content/70">上传至「{stageName}」</p>}
           {editable && failedParses > 0 && <p className="mt-1 text-sm text-error">{failedParses} 份材料已上传但解析失败，可在对应文件下重试。</p>}
-          {editable && <p className="mt-1 text-sm font-medium">上传至「{stageName}」</p>}
-          {editable && !returned && <p className="mt-1 text-xs text-base-content/65">上传后还需完成自查并点击提交审核。</p>}
           {returned && pending > 0 && <p className="mt-1 text-xs text-base-content/65">{pending} 份材料正在解析。</p>}
         </div>
         <div className="flex flex-wrap gap-2">

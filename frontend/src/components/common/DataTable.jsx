@@ -6,6 +6,7 @@ export default function DataTable({
   rows,
   rowKey = "id",
   scrollLabel,
+  scrollHintClassName = "",
   loading,
   loadingLabel = "正在加载…",
   error,
@@ -34,7 +35,7 @@ export default function DataTable({
       aria-label={scrollLabel}
       tabIndex={scrollableRows ? 0 : undefined}
     >
-      {scrollableRows && <p className="sticky left-0 px-3 py-1 text-xs text-base-content/65 sm:hidden">左右滑动查看更多列</p>}
+      {scrollableRows && <p className={`sticky left-0 px-3 py-1 text-xs text-base-content/65 sm:hidden ${scrollHintClassName}`}>左右滑动查看更多列</p>}
       <table className="table table-compact table-zebra w-full">
         <thead>
           <tr>

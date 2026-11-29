@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
 import DataTable, { Pager } from "../../components/common/DataTable"
-import { DemoBadge, RecoBadge, StatusBadge } from "../../components/common/Badges"
+import { DemoBadge } from "../../components/common/Badges"
 import { Modal, ConfirmDialog } from "../../components/common/Modal"
 import { ErrorState } from "../../components/common/States"
 import { usePagination } from "../../hooks/usePagination"
@@ -11,7 +11,7 @@ import { useRequest } from "../../hooks/useRequest"
 import { deleteArchive, createArchive, listArchives } from "../../api/archives"
 import { listBatches } from "../../api/batches"
 import { listOrgs } from "../../api/orgs"
-import { issueCountsText, stageShort } from "../../utils/format"
+import { issueCountsText, recoName, stageShort, statusName } from "../../utils/format"
 import { availableBranches, canManageArchive } from "../../utils/archiveWorkflow"
 import { useAuth } from "../../context/AuthContext"
 import { useMeta } from "../../context/MetaContext"
@@ -119,13 +119,16 @@ export default function ArchiveListPage() {
     <div>
       <PageHeader title="发展档案" extra={canCreate && <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm({ ...EMPTY, branch_id: branches.length === 1 ? String(branches[0].id) : "" }); setPassword(""); setSaveError(""); setOpen(true) }}>新建档案</button>} />
       <FilterBar
+        compactOnMobile
         values={query}
         onChange={setQuery}
         onReset={() => setQuery({ q: "", stage_code: "", status: "", batch_id: "", submission_status: "" })}
         fields={[
-          { key: "q", label: "姓名 / 学号" },
-          { key: "batch_id", label: "批次", type: "select", options: (batches.data?.items || []).map((b) => ({ code: b.id, name: b.name })) },
+          { key: "q", label: "姓名 / 学号", placeholder: "搜索" },
           { key: "stage_code", label: "阶段", type: "select", metaKey: "stages" },
+        ]}
+        advancedFields={[
+          { key: "batch_id", label: "批次", type: "select", options: (batches.data?.items || []).map((b) => ({ code: b.id, name: b.name })) },
           { key: "status", label: "档案状态", type: "select", options: [{ code: "ACTIVE", name: "进行中" }, { code: "COMPLETED", name: "已完成" }] },
           { key: "submission_status", label: "提交状态", type: "select", metaKey: "submission_statuses" },
         ]}
@@ -139,20 +142,29 @@ export default function ArchiveListPage() {
           loading={req.loading}
           rows={req.data?.items || []}
           columns={[
-            { key: "name", title: "学生", render: (r) => (
-              <div>
-                <Link className="link font-medium" to={`/archives/${r.id}`}>{r.real_name}</Link> <DemoBadge show={r.is_demo} />
-                <div className="mono text-xs text-base-content/50">{r.student_no}</div>
+            { key: "name", title: "学生", className: "min-w-40", render: (r) => (
+              <div className="space-y-1">
+                <Link className="link link-hover font-semibold text-info [overflow-wrap:anywhere]" to={`/archives/${r.id}`}>{r.real_name}</Link>{" "}
+                <DemoBadge show={r.is_demo} />
+                <div className="mono whitespace-nowrap text-xs text-base-content/70">{r.student_no}</div>
+                <p className="text-xs leading-snug text-base-content/70 sm:hidden">{[r.college_name, r.branch_name].filter(Boolean).join(" · ")}</p>
               </div>
             ) },
-            { key: "org", title: "组织", className: "min-w-32", render: (r) => <span className="text-xs">{r.college_name}<br />{r.branch_name}</span> },
-            { key: "stage", title: "阶段", className: "whitespace-nowrap", render: (r) => r.stage_name || stageShort(meta, r.current_stage) },
-            { key: "sub", title: "当前提交", className: "min-w-[8rem] whitespace-nowrap", render: (r) => r.submission ? (
-              <Link className="link inline-flex max-w-full no-underline hover:no-underline" to={`/review/submissions/${r.submission.id}`}><StatusBadge code={r.submission.status} soft /></Link>
-            ) : "—" },
-            { key: "ai", title: "AI", className: "min-w-[7rem] whitespace-nowrap", render: (r) => <RecoBadge code={r.submission?.recommendation} soft /> },
-            ...(canCreate ? [{ key: "op", title: "操作", render: (r) => <button type="button" className="btn btn-ghost btn-xs text-error whitespace-nowrap" onClick={() => { setDeleteError(""); setDeleteTarget(r) }}>删除空档案</button> }] : []),
-            { key: "issues", title: "问题", className: "min-w-36", render: (r) => <span className="text-xs">{issueCountsText(r.submission?.issue_counts)}</span> },
+            { key: "org", title: "组织", className: "hidden min-w-32 sm:table-cell", render: (r) => <div className="space-y-1 text-xs"><p>{r.college_name}</p><p className="text-base-content/70">{r.branch_name}</p></div> },
+            { key: "sub", title: "阶段与提交", className: "min-w-36", render: (r) => (
+              <div className="space-y-1">
+                <p>{r.stage_name || stageShort(meta, r.current_stage)}</p>
+                {r.submission ? <Link className="link link-hover text-xs text-info" to={`/review/submissions/${r.submission.id}`}>{statusName(meta, r.submission.status)}</Link> : <p className="text-xs text-base-content/70">尚无提交</p>}
+              </div>
+            ) },
+            { key: "issues", title: "需要关注", className: "min-w-36", render: (r) => {
+              const counts = r.submission?.issue_counts
+              return <div className="space-y-1 text-xs leading-snug">
+                {r.submission?.recommendation && <p className="text-base-content/75">{recoName(meta, r.submission.recommendation)}</p>}
+                <p className={counts?.BLOCK ? "font-medium" : "text-base-content/70"}>{counts && !counts.BLOCK && !counts.WARN && !counts.INFO ? "无问题记录" : issueCountsText(counts)}</p>
+              </div>
+            } },
+            ...(canCreate ? [{ key: "op", title: "操作", render: (r) => <button type="button" className="btn btn-ghost btn-xs whitespace-nowrap" onClick={() => { setDeleteError(""); setDeleteTarget(r) }}>删除空档案</button> }] : []),
           ]}
         />
         <div className="px-2"><Pager page={req.data?.page} pageSize={req.data?.page_size ?? query.page_size} total={req.data?.total} onPage={setPage} onPageSize={(page_size) => setQuery({ page_size })} /></div>
