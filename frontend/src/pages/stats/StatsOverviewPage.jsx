@@ -1,5 +1,6 @@
 import { CATEGORY_COLORS, SEVERITY_COLORS, COLORS } from "../../components/charts/chartTheme"
 import { useState } from "react"
+import { Link, useSearchParams } from "react-router-dom"
 import PageHeader from "../../components/layout/PageHeader"
 import { BarChart, LineChart, PieChart } from "../../components/charts/LazyCharts"
 import { Loading, ErrorState, EmptyState } from "../../components/common/States"
@@ -7,7 +8,9 @@ import { useRequest } from "../../hooks/useRequest"
 import { overview, topIssues } from "../../api/stats"
 import { categoryName, severityName, stageShort } from "../../utils/format"
 import { useMeta } from "../../context/MetaContext"
-import StatsFilters, { statsDateError } from "../../components/charts/StatsFilters"
+import { useAuth } from "../../context/AuthContext"
+import { can } from "../../utils/permissions"
+import StatsFilters, { statsDateError, statsFiltersFromSearch, statsSearchFromFilters } from "../../components/charts/StatsFilters"
 
 function Card({ title, value, hint }) {
   return (
@@ -21,23 +24,27 @@ function Card({ title, value, hint }) {
 
 export default function StatsOverviewPage() {
   const meta = useMeta()
-  const [filters, setFilters] = useState({})
+  const { activeRole } = useAuth()
+  const [params, setParams] = useSearchParams()
+  const filters = statsFiltersFromSearch(params)
+  const search = statsSearchFromFilters(filters).toString()
   const dateError = statsDateError(filters)
   const [groupBy, setGroupBy] = useState("rule")
-  const dataReq = useRequest(() => overview(filters), [JSON.stringify(filters)], { immediate: !dateError })
-  const topReq = useRequest(() => topIssues({ ...filters, limit: 10, group_by: groupBy }), [JSON.stringify(filters), groupBy], { immediate: !dateError })
-  const d = dataReq.data || {}
+  const dataReq = useRequest(async () => ({ search, result: await overview(filters) }), [search], { immediate: !dateError })
+  const topReq = useRequest(() => topIssues({ ...filters, limit: 10, group_by: groupBy }), [search, groupBy], { immediate: !dateError })
+  const d = dataReq.data?.search === search ? dataReq.data.result : null
+  const result = d || {}
 
-  const pie = Object.entries(d.issues_by_category || {}).map(([k, v]) => ({ code: k, name: categoryName(meta, k), value: v, color: CATEGORY_COLORS[k] }))
-  const sev = ["BLOCK", "WARN", "INFO"].filter(k => k in (d.issues_by_severity || {})).map(k => ({ code: k, name: severityName(meta, k), value: d.issues_by_severity[k], color: SEVERITY_COLORS[k] }))
-  const byBranch = (d.by_branch || []).map((b) => ({ name: b.branch_name, value: b.submissions }))
-  const byStage = (d.by_stage || []).map((s) => ({ name: stageShort(meta, s.stage_code), value: s.submissions }))
+  const pie = Object.entries(result.issues_by_category || {}).map(([k, v]) => ({ code: k, name: categoryName(meta, k), value: v, color: CATEGORY_COLORS[k] }))
+  const sev = ["BLOCK", "WARN", "INFO"].filter(k => k in (result.issues_by_severity || {})).map(k => ({ code: k, name: severityName(meta, k), value: result.issues_by_severity[k], color: SEVERITY_COLORS[k] }))
+  const byBranch = (result.by_branch || []).map((b) => ({ name: b.branch_name, value: b.submissions }))
+  const byStage = (result.by_stage || []).map((s) => ({ name: stageShort(meta, s.stage_code), value: s.submissions }))
 
   return (
     <div>
-      <PageHeader title="审核统计" />
-      <StatsFilters value={filters} onChange={setFilters} dateError={dateError} />
-      {dateError ? null : dataReq.loading && !dataReq.data ? <Loading /> : dataReq.error ? <ErrorState error={dataReq.error} onRetry={dataReq.reload} /> : (
+      <PageHeader title="审核统计" extra={can(activeRole, "export") && !dateError && <Link className="btn btn-outline btn-sm" to={{ pathname: "/stats/export", search }}>导出当前统计</Link>} />
+      <StatsFilters value={filters} onChange={next => setParams(statsSearchFromFilters(next), { replace: true })} dateError={dateError} />
+      {dateError ? null : dataReq.error ? <ErrorState error={dataReq.error} onRetry={dataReq.reload} /> : !d ? <Loading /> : (
         <>
           <section aria-label="审核统计概览" className="surface-card stat-grid mb-4">
             <Card title="档案" value={d.archives} />

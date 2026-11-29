@@ -11,12 +11,14 @@ export default function FileUploader({
   disabled,
   compact = false,
   buttonClassName = "btn-primary",
+  uploadDraft,
   onFile,
 }) {
   const inputRef = useRef(null)
   const uploading = useRef(false)
   const [drag, setDrag] = useState(false)
   const [error, setError] = useState("")
+  const [failedName, setFailedName] = useState(() => uploadDraft?.read() || "")
   const [progress, setProgress] = useState(null)
 
   const check = (file) => {
@@ -39,7 +41,19 @@ export default function FileUploader({
     uploading.current = true
     setProgress(0)
     Promise.resolve().then(() => onFile(file, setProgress))
-      .catch((e) => setError(e?.message || "上传失败"))
+      .then(() => {
+        if (uploadDraft && file.name === failedName) {
+          uploadDraft.clear()
+          setFailedName("")
+        }
+      })
+      .catch((e) => {
+        setError(e?.message || "上传失败")
+        if (uploadDraft) {
+          uploadDraft.write(file.name)
+          setFailedName(file.name)
+        }
+      })
       .finally(() => { uploading.current = false; setProgress(null) })
   }
 
@@ -72,7 +86,12 @@ export default function FileUploader({
           </div>
         )}
       </div>
-      {error && <p className="mt-2 text-xs text-error">{error}</p>}
+      {failedName && <div className="mt-2 max-w-sm break-words text-xs" role="status">
+        <p className="font-medium text-error">未确认上传成功</p>
+        <p className="[overflow-wrap:anywhere]">{failedName}</p>
+        <p className="text-base-content/70">请先在清单核对，未收到时只重选这份文件。</p>
+      </div>}
+      {error && <p role="alert" className="mt-2 text-xs text-error">{error}</p>}
     </div>
   )
 }

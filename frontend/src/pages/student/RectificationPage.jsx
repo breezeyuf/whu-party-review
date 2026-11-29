@@ -64,14 +64,19 @@ export default function RectificationPage() {
   const materialBusy = materialsReq.loading || !materialsReq.data || !!materialsReq.error || materialsReq.pending > 0
   const submitReason = materialBusy ? (materialsReq.pending ? "材料正在解析，请完成后再重新提交。" : "正在核对材料状态，请稍候；加载失败时请重试。") : studentSubmitReason(sub, issueReq.data?.items || [], { ready: !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading, taskPending: taskPending || replyBusy })
 
-  const selectNotice = (id) => {
-    const next = new URLSearchParams(searchParams)
+  const selectNotice = (id, startCurrent = false) => {
+    const next = startCurrent ? new URLSearchParams() : new URLSearchParams(searchParams)
     if (id) next.set("notice", String(id))
     else next.delete("notice")
     setSearchParams(next, { replace: true })
   }
 
   const notice = Number(noticeDetail.data?.id) === noticeId ? noticeDetail.data : null
+  const returned = sub?.status === "RETURNED"
+  const belongsToCurrentRound = record => !!sub && Number(record.submission_id) === Number(sub.id)
+    && Number(record.round_no) === Number(sub.round_no)
+  const historicNotice = notice?.notice_type === "RECTIFICATION" && (!returned || !belongsToCurrentRound(notice))
+  const currentNotice = returned && noticeReq.data?.items?.find(belongsToCurrentRound)
   useEffect(() => {
     if (notice && noticeRegion.current) {
       noticeRegion.current.focus({ preventScroll: true })
@@ -81,11 +86,17 @@ export default function RectificationPage() {
   const noticePreview = requestedNotice && <section ref={noticeRegion} className="mb-4 scroll-mt-24" tabIndex={-1} aria-label="通知详情">
     <div className="mb-2 flex items-center justify-between">
       <h2 className="text-sm font-medium">通知详情</h2>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectNotice(null)}>关闭通知</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => selectNotice(null, historicNotice)}>关闭通知</button>
     </div>
     {!noticeId ? <p role="alert" className="text-sm text-error">通知编号无效，请从消息中心重新打开。</p>
       : noticeDetail.error ? <ErrorState title="通知加载失败" error={noticeDetail.error} onRetry={() => noticeDetail.reload().catch(() => {})} />
-      : notice ? <NoticePreview key={notice.id} notice={notice} /> : <Loading label="通知" />}
+      : notice ? <>
+        {historicNotice && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-sm" role="status">
+          <p>历史整改通知 · 第 {notice.round_no || "—"} 轮。{returned ? `当前请办理第 ${sub.round_no} 轮的待办。` : "当前没有待办整改。"}</p>
+          {returned && <button type="button" className="btn btn-outline btn-sm" onClick={() => selectNotice(currentNotice?.id, true)}>转到第 {sub.round_no} 轮待办</button>}
+        </div>}
+        <NoticePreview key={notice.id} notice={notice} />
+      </> : <Loading label="通知" />}
   </section>
 
   const resubmit = async () => {
@@ -116,7 +127,10 @@ export default function RectificationPage() {
   if (!subId) return <div><PageHeader title="整改中心" />{noticePreview}<p className="text-sm text-base-content/60">当前没有待整改的提交。</p></div>
   if (subReq.loading && !sub) return <Loading />
   if (subReq.error) return <div>{noticePreview}<ErrorState error={subReq.error} onRetry={() => subReq.reload().catch(() => {})} /></div>
-  const returned = sub?.status === "RETURNED"
+  if (requestedNotice && (!notice || historicNotice)) return <div>
+    <PageHeader title="整改中心" />
+    {noticePreview}
+  </div>
   const allIssues = issueReq.data?.items || []
   const requiredReplies = pendingStudentReplies(sub, allIssues)
   const focusIssue = searchParams.get("issue_id")
@@ -129,7 +143,7 @@ export default function RectificationPage() {
   return (
     <div>
       <PageHeader title="整改中心" extra={returned && <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!submitReason} onClick={resubmit}>{busy ? "重新提交中…" : "重新提交"}</button>}>
-        {returned ? "逐条回复已确认的问题。全部处理后重新提交，系统会自动复核。" : "查看整改回复与复核记录；当前办理状态以页面提示为准。"}
+        {returned ? `第 ${sub.round_no} 轮待处理。逐条回复已确认的问题后重新提交，系统会自动复核。` : "查看整改回复与复核记录；当前办理状态以页面提示为准。"}
       </PageHeader>
       {noticePreview}
       <StudentFlowGuide submission={sub} issues={allIssues} groups={materialsReq.data || []} ready={!!issueReq.data && !!materialsReq.data && !issueReq.error && !materialsReq.error && !subReq.loading} taskPending={taskPending || replyBusy} source="rectification" blockedReason={returned ? (replyBusy ? "正在保存整改或解析新版本，请等待完成。" : submitReason) : ""}/>
@@ -156,7 +170,7 @@ export default function RectificationPage() {
             filters={issueFilters(searchParams)} onFiltersChange={patch => setSearchParams(updateIssueFilters(searchParams, patch), { replace: true })}
             renderActions={(issue) => issueMaterialId(issue) && <Link className="btn btn-ghost btn-xs" to={studentIssueMaterialLink(issueMaterialId(issue), issue.id, "rectification", searchParams)}>查看问题材料</Link>}
             readonlyNote={viewingPrevious ? "上次报告的问题仅供回看，不能在此回复或视为本次检查结论。" : undefined}
-            renderFooter={(issue) => !viewingPrevious && canReply && issue.is_active !== false && issue.review_status !== "REJECTED" ? <IssueResponseForm compact issue={issue} drafts={replyDrafts} draftKey={`${subId}:${sub?.round_no ?? 0}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} /> : null}
+            renderFooter={(issue) => !viewingPrevious && canReply && issue.is_active !== false && issue.review_status !== "REJECTED" ? <IssueResponseForm key={`${subId}:${sub?.round_no}:${issue.id}`} compact issue={issue} drafts={replyDrafts} draftKey={`${subId}:${sub?.round_no ?? 0}:${issue.id}`} onDone={() => { refresh(); materialsReq.reload().catch(() => {}) }} onBusyChange={(value) => setReplyWork((previous) => previous[issue.id] === value ? previous : { ...previous, [issue.id]: value })} /> : null}
           />}
         </section>
         <aside className="lg:col-span-2 space-y-3">

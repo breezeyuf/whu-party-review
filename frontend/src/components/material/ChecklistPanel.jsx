@@ -10,7 +10,7 @@ function ParseStatus({ code }) {
   return <span className={code === "FAILED" ? "text-error" : "text-base-content/60"}>{labels[code] || uiLabel(code, "等待解析")}</span>
 }
 
-function MaterialRows({ materials, onPreview, onDelete, canUpload, uploadDisabled }) {
+function MaterialRows({ materials, onPreview, onDelete, canUpload, uploadDisabled, onRetryParse, retrying }) {
   if (!materials.length) return null
   return <ul className="mt-2 divide-y divide-base-200">{materials.map((material) => <li key={material.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
     <div className="min-w-0 flex-1 break-words">
@@ -21,11 +21,13 @@ function MaterialRows({ materials, onPreview, onDelete, canUpload, uploadDisable
         {material.open_issue_count ? ` · 问题 ${material.open_issue_count}` : ""}
       </div>
     </div>
-    <div className="flex shrink-0 items-center gap-2"><Link className="btn btn-outline btn-sm" to={`/materials/${material.id}`}>详情</Link>{canUpload && onDelete && <button type="button" className="btn btn-outline btn-sm text-error" disabled={uploadDisabled} onClick={() => onDelete(material)}>删除</button>}</div>
+    <div className="flex max-w-full flex-wrap items-center gap-2">
+      {canUpload && onRetryParse && material.current_version?.parse_status === "FAILED" && !material.current_version.is_frozen && <button type="button" className="btn btn-outline btn-sm" disabled={uploadDisabled || retrying?.includes(material.id)} onClick={() => onRetryParse(material.id)}>重试解析</button>}
+      <Link className="btn btn-outline btn-sm" to={`/materials/${material.id}`}>详情</Link>{canUpload && onDelete && <button type="button" className="btn btn-outline btn-sm text-error" disabled={uploadDisabled} onClick={() => onDelete(material)}>删除</button>}</div>
   </li>)}</ul>
 }
 
-export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled, filter = "all", onUpload, onPreview, onDelete }) {
+export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled, filter = "all", onUpload, onPreview, onDelete, uploadDraft, onRetryParse, retrying }) {
   if (!groups.length) {
     return <p className="text-sm text-base-content/50">当前阶段还没有材料清单。请先完成档案创建，或联系组织部配置规则。</p>
   }
@@ -66,9 +68,10 @@ export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled,
                   </div>
                   {canUpload && <FileUploader compact buttonClassName="btn-outline"
                     accept=".pdf,.jpg,.jpeg,.png,.docx" label="上传该项" hint={false} disabled={uploadDisabled}
+                    uploadDraft={uploadDraft?.(`item:${item.checklist_item_id || item.material_type?.id}`)}
                     onFile={(file, setProgress) => onUpload(file, item, setProgress)} />}
                 </div>
-                <MaterialRows materials={item.materials || []} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
+                <MaterialRows materials={item.materials || []} onRetryParse={onRetryParse} retrying={retrying} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
               </article>
             )
           })}
@@ -76,13 +79,13 @@ export default function ChecklistPanel({ groups = [], canUpload, uploadDisabled,
             <div className="surface-card border-warning/50 p-3">
               <h3 className="text-sm font-medium">未分类材料（{g.unclassified.length}）</h3>
               <p className="mt-1 text-xs text-warning">请打开材料详情核对类型，确认后会归入对应清单。</p>
-              <MaterialRows materials={g.unclassified} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
+              <MaterialRows materials={g.unclassified} onRetryParse={onRetryParse} retrying={retrying} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
             </div>
           )}
           {(g.extra || []).length > 0 && <div className="surface-card p-3">
             <h3 className="text-sm font-medium">其他材料（{g.extra.length}）</h3>
             <p className="mt-1 text-xs text-base-content/55">这些材料不属于当前清单，不计入必需材料完成率。</p>
-            <MaterialRows materials={g.extra} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
+            <MaterialRows materials={g.extra} onRetryParse={onRetryParse} retrying={retrying} onPreview={onPreview} onDelete={onDelete} canUpload={canUpload} uploadDisabled={uploadDisabled} />
           </div>}
         </div>
       ))}

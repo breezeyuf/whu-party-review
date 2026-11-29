@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from models import AuditLog, ReviewRecord
+from models import AuditLog, CrossReviewPair, Message, Org, ReviewRecord, UserRole
+from utils import now
 from services.workflow import BLOCKING_REVIEW_STATUSES
 from tests.pg_fixtures import (  # noqa: F401  夹具由 import 引入
     add_issue,
@@ -39,6 +40,45 @@ def assert_gate(response, blocked: bool):
         assert response.json()["message"] == "仍有未处理的阻断问题"
     else:
         assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("cross_mode", ["NONE", "BRANCH", "ASSIGNED"])
+def test_pass_sends_one_task_to_each_authorized_next_reviewer(case, as_client, cross_mode):
+    sub = case.sub_branch
+    other_college = case.add(Org, name="其他学院", org_type="COLLEGE", parent_id=case.school.id,
+                             is_active=True, created_at=now(), updated_at=now())
+    case.add(UserRole, user_id=case.student_b.id, role="COLLEGE_REVIEWER", org_id=other_college.id, created_at=now())
+    # Multiple grants for a global filing role still yield one message per user.
+    case.add(UserRole, user_id=case.org_admin.id, role="ORG_ADMIN", org_id=case.college.id, created_at=now())
+    if cross_mode != "NONE":
+        case.add(CrossReviewPair, batch_id=sub.batch_id, college_id=sub.college_id, target_branch_id=sub.branch_id,
+                 reviewer_branch_id=case.cross.org_id,
+                 reviewer_user_id=case.cross.id if cross_mode == "ASSIGNED" else None, created_at=now())
+        case.add(UserRole, user_id=case.student_c.id, role="CROSS_REVIEWER", org_id=case.cross.org_id, created_at=now())
+
+    def messages():
+        rows = case.db.query(Message).filter_by(
+            link_type="submission", link_id=sub.id, msg_type="TASK",
+        ).order_by(Message.user_id).all()
+        assert all(sub.archive.student_no in row.title for row in rows)
+        return [row.user_id for row in rows]
+
+    url = f"/api/submissions/{sub.id}/review"
+    branch_client = as_client(case.reviewer)
+    assert branch_client.post(url, json=review_body()).status_code == 200
+    # Replaying the same approval does not produce another message.
+    assert branch_client.post(url, json=review_body()).status_code in (403, 409)
+    expected = []
+    if cross_mode != "NONE":
+        expected = [case.cross.id]
+        if cross_mode == "BRANCH":
+            expected.append(case.student_c.id)
+        assert messages() == sorted(expected)
+        assert as_client(case.cross).post(url, json=review_body("CROSS")).status_code == 200
+    expected.append(case.college_admin.id)
+    assert messages() == sorted(expected)
+    assert as_client(case.college_admin).post(url, json=review_body("COLLEGE")).status_code == 200
+    assert messages() == sorted([*expected, case.org_admin.id])
 
 
 def test_blocking_review_statuses_has_a_single_definition():

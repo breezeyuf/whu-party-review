@@ -18,6 +18,8 @@ export default function DataTable({
   selected,
   onToggle,
   onToggleAll,
+  selectionLabel,
+  selectAllLabel = "全选",
 }) {
   const keys = selected ? new Set(selected) : new Set()
   const allChecked = keys && rows?.length > 0 && rows.every((r) => keys.has(r[rowKey]))
@@ -38,7 +40,7 @@ export default function DataTable({
           <tr>
             {onToggle && (
               <th className="w-8">
-                <input type="checkbox" className="checkbox checkbox-xs" checked={!!allChecked} onChange={(e) => onToggleAll?.(e.target.checked)} aria-label="全选" />
+                <input type="checkbox" className="checkbox checkbox-xs" checked={!!allChecked} onChange={(e) => onToggleAll?.(e.target.checked)} aria-label={selectAllLabel} />
               </th>
             )}
             {columns.map((col) => (
@@ -68,7 +70,7 @@ export default function DataTable({
                     className="checkbox checkbox-xs"
                     checked={keys.has(row[rowKey])}
                     onChange={(e) => onToggle(row[rowKey], e.target.checked)}
-                    aria-label="选择行"
+                    aria-label={selectionLabel?.(row) || "选择行"}
                   />
                 </td>
               )}

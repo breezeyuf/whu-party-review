@@ -354,6 +354,37 @@ export async function runUiScenarios() {
     assert.equal(requests.some(r=>r.method==="put"||r.method==="post"),false)
   })
 
+  await test("接手时展示本轮对应的审核意见，加载失败可重试并复用完整记录", async () => {
+    let attempts = 0
+    let recordsAvailable = false
+    await mount(<ReviewWorkspacePage />, {
+      path: "/review/submissions/101", pattern: "/review/submissions/:id", roleCode: "COLLEGE_REVIEWER",
+      handler: config => {
+        if (config.url === "/submissions/101") return { ...baseSubmission, status: "COLLEGE_REVIEW", round_no: 2, can: { review: true } }
+        if (config.url === "/submissions/101/review-records") {
+          attempts++
+          if (!recordsAvailable) throw new Error("模拟网络错误")
+          return [
+            { id: 1, action: "PASS", level: "BRANCH", to_status: "COLLEGE_REVIEW", round_no: 1, comment: "第一轮的旧意见" },
+            { id: 2, action: "PASS", level: "CROSS", to_status: "COLLEGE_REVIEW", round_no: 2, comment: "本轮交叉互查意见" },
+          ]
+        }
+      },
+    })
+    const summary = document.querySelector('[aria-label="上一环节意见"]')
+    assert.match(summary.textContent, /审核意见加载失败/)
+    const failedAttempts = attempts
+    recordsAvailable = true
+    await click(button("重试加载"))
+    assert.match(summary.textContent, /本轮交叉互查意见/)
+    assert.doesNotMatch(summary.textContent, /第一轮的旧意见/)
+    await click(button("查看审核记录"))
+    const trailPanel = document.getElementById("review-tabs-panel-trail")
+    assert.equal(trailPanel.hidden, false)
+    assert.match(trailPanel.textContent, /第一轮的旧意见/)
+    assert.equal(attempts, failedAttempts + 1)
+  })
+
   await test("更多操作支持Esc与外部关闭并返回触发按钮", async () => {
     let selected=0
     await mount(<ActionPopover><button onClick={()=>selected++}>示例操作</button></ActionPopover>)
@@ -782,6 +813,24 @@ export async function runUiScenarios() {
     assert.equal(body.filters.stage_code,"3"); assert.equal(body.filters.batch_id,"1")
   })
 
+  await test("备案后学生进度同时展示已经完成的阶段和下一步材料入口", async () => {
+    await mount(<MyProgressPage />, {
+      path: "/my/progress",
+      handler: config => {
+        if (config.url === "/my/archive") return { ...baseArchive, current_stage: 2, stage_name: "确定入党积极分子", current_submission: { id: 102, status: "DRAFT" } }
+        if (config.url === "/archives/1/timeline") return { stages: [
+          { code: 1, name: "申请入党", status: "FILED", submission_id: 101 },
+          { code: 2, name: "确定入党积极分子", status: "DRAFT", submission_id: 102 },
+        ], nodes: [], derived: [] }
+      },
+    })
+    const progress = document.querySelector('[aria-label="当前办理进度"]')
+    assert.match(progress.textContent, /申请入党阶段已备案/)
+    assert.match(progress.textContent, /准备下一阶段材料/)
+    assert.equal(progress.querySelector('a[href="/my/materials"]').textContent, "去我的材料")
+    assert.ok(progress.querySelector('a[href="/my/self-check/102"]'))
+  })
+
   await test("学生发展进度页正常加载时间节点与审核轨迹，且不重复展示", async () => {
     await mount(<MyProgressPage />, {
       path: "/my/progress",
@@ -946,8 +995,15 @@ export async function runUiScenarios() {
     })
     await click(button("生成 Excel"))
     assert.match(text(), /导出失败/)
+    assert.equal(button("生成 Excel"), undefined)
+    const stage = [...document.querySelectorAll("label")].find(label => label.textContent.startsWith("阶段")).querySelector("select")
+    await input(stage, "2")
+    assert.equal(button("重试"), undefined)
+    assert.equal(new URLSearchParams(router.state.location.search).get("stage_code"), "2")
+    await input(stage, "")
     await click(button("重试"))
-    assert.ok(requests.some((request) => request.url === "/jobs/88/retry"))
+    assert.equal(requests.filter(request => request.url === "/stats/export").length, 1)
+    assert.equal(requests.filter(request => request.url === "/jobs/88/retry").length, 1)
     assert.ok(jobReads >= 2)
     assert.match(text(), /数据导出 · 运行中/)
   })
@@ -1005,6 +1061,22 @@ export async function runUiScenarios() {
     assert.match(text(), /提交包 ID 只能填写正整数/)
     assert.equal(requests.filter((request) => request.url === "/notices").length, 1)
     assert.equal(requests.find((request) => request.url === "/notices").params.submission_id, undefined)
+  })
+
+  await test("学生可在待建档提示中刷新，并立即看到本阶段材料清单", async () => {
+    let linked = false
+    await mount(<MyMaterialsPage />, { path: "/my/materials", handler: config => {
+      if (config.url === "/my/archive") return linked ? { ...baseArchive, stage_name: "申请入党" } : null
+      if (config.url === "/archives/1/materials") return [{ stage_code: 1, checklist: [{ checklist_item_id: 1, material_type: { id: 1, name: "入党申请书" }, required: true, missing_count: 1 }] }]
+    } })
+    assert.match(text(), /等待建立发展档案/)
+    assert.match(text(), /请联系.*负责档案的老师/)
+    assert.equal(document.querySelector('input[type="file"]'), null)
+    linked = true
+    await click(button("刷新档案状态"))
+    assert.doesNotMatch(text(), /等待建立发展档案/)
+    assert.match(text(), /入党申请书/)
+    assert.ok(button("上传该项"))
   })
 
   await test("档案列表缺少阶段名时正常显示，互查角色无新建按钮", async () => {
@@ -1074,6 +1146,28 @@ export async function runUiScenarios() {
     await click(button("保存情况说明"))
     assert.ok(button("待我回复（0）"))
     assert.equal(button("重新提交").disabled,false)
+  })
+
+  await test("旧轮次通知不开放回复，转到当前待办时清除旧问题定位", async () => {
+    const oldNotice = { id: 11, title: "历史通知正文", round_no: 1, submission_id: 101, notice_type: "RECTIFICATION", content: {} }
+    const newNotice = { ...oldNotice, id: 12, title: "本轮通知正文", round_no: 2 }
+    await mount(<RectificationPage />, {
+      path: "/my/rectification?notice=11&issue_id=99&issue_view=all",
+      handler: config => {
+        if (config.url === "/submissions/101") return { ...baseSubmission, status: "RETURNED", round_no: 2 }
+        if (config.url === "/notices") return { items: [newNotice, oldNotice] }
+        if (config.url === "/notices/11") return oldNotice
+        if (config.url === "/notices/12") return newNotice
+        if (config.url === "/submissions/101/issues") return { items: [{ id: 7, category: "FORMAT", title: "本轮待回复问题", severity: "WARN", review_status: "CONFIRMED" }] }
+      },
+    })
+    assert.match(text(), /历史整改通知/)
+    assert.equal(button("重新提交"), undefined)
+    assert.doesNotMatch(text(), /本轮待回复问题/)
+    await click(button("转到第 2 轮待办"))
+    assert.equal(router.state.location.search, "?notice=12")
+    assert.match(text(), /第 2 轮待处理/)
+    assert.ok(button("待我回复（1）"))
   })
 
   await test("过期自动问题默认移出整改清单，回看只读且重新自查优先", async () => {
@@ -1637,14 +1731,36 @@ export async function runUiScenarios() {
     } })
     await click(button("批量处理"))
     assert.match(text(), /已确认、修改或驳回的关键问题不拦截，单份与批量一致/)
-    await click(document.querySelector('input[aria-label="选择行"]'))
+    await click(document.querySelector('input[aria-label^="选择 测试学生"]'))
     await click(button("批量通过"))
     assert.match(text(), /按单份通过的同一套规则/)
     await click(button("确认批量通过"))
     const body = JSON.parse(requests.find((request) => request.url === "/submissions/batch-review").data)
     assert.deepEqual(body.submission_ids, [101])
     assert.match(text(), /未通过 1 份/)
-    assert.match(text(), /提交包 #101：仍有未处理的关键问题/)
+    const result = document.querySelector('[aria-labelledby="review-batch-result"]')
+    assert.match(result.textContent, /测试学生.*仍有未处理的关键问题/)
+    assert.equal(result.querySelector('a').getAttribute("href"), "/review/submissions/101")
+    assert.match(result.querySelector('a').getAttribute("aria-label"), /核对 测试学生/)
+  })
+
+  await test("审核勾选跨页保留，切到急件后清除其他筛选范围的勾选", async () => {
+    await mount(<ReviewTasksPage />, { path: "/review/tasks", roleCode: "BRANCH_REVIEWER", handler: config => {
+      if (config.url !== "/submissions") return undefined
+      const page = Number(config.params.page)
+      const student = { id: 100 + page, student_name: "同名学生", student_no: `UX-00${page}`, status: "BRANCH_REVIEW", days_left: -page }
+      return {items:[student],page,page_size:20,total:30}
+    } })
+    await click(button("批量处理"))
+    await click(document.querySelector('input[aria-label="选择 同名学生 · UX-001"]'))
+    await click(button("下一页"))
+    assert.match(text(), /已选 1 份 · 其中 1 份在其他页/)
+    assert.equal(document.querySelector('input[aria-label="选择 同名学生 · UX-002"]').checked, false)
+    await click(button("今天到期或逾期"))
+    assert.equal(listRequests().at(-1).params.due_within_days, "0")
+    assert.equal(listRequests().at(-1).params.sort, "days_left")
+    assert.match(text(), /筛选条件已变更，已清除之前的勾选/)
+    assert.match(text(), /已选 0 份/)
   })
 
   await test("审核面板的通过规则说明与批量一致，不再提示批量会拒绝", async () => {

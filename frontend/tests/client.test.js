@@ -3,6 +3,8 @@ import { beforeEach, test } from "node:test"
 import { AxiosError } from "axios"
 import { api, tokenStore } from "../src/api/client.js"
 
+import { rememberWorkflowIdentity, pendingWorkflowRecovery, clearWorkflowRecovery } from "../src/utils/workflowRecovery.js"
+
 const storage = new Map()
 const redirects = []
 globalThis.localStorage = {
@@ -48,6 +50,31 @@ test("expired cookie requests redirect once without refresh or replay", async ()
   assert.deepEqual(urls, ["/one", "/two"])
   assert.deepEqual(redirects, ["/login"])
   assert.equal(tokenStore.role, "")
+})
+
+test("a timed-out write remembers its local route and account without replay", async () => {
+  const session = new Map()
+  const savedLocation = globalThis.location
+  globalThis.sessionStorage = { getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) }
+  globalThis.location = { pathname: "/review/submissions/12", search: "?issue_id=9", hash: "#review-decision", assign: url => redirects.push(url) }
+  const requests = []
+  try {
+    rememberWorkflowIdentity(7, "BRANCH_REVIEWER@2")
+    api.defaults.adapter = async config => success(config, {})
+    await api.get("/auth/me")
+    api.defaults.adapter = async config => { requests.push(config.method); return failure(config, 401) }
+    await assert.rejects(api.post("/submissions/12/review", {}), { status: 401 })
+    assert.deepEqual(requests, ["post"])
+    assert.deepEqual(redirects, ["/login"])
+    assert.deepEqual(pendingWorkflowRecovery(), {
+      userId: "7", role: "BRANCH_REVIEWER@2", path: "/review/submissions/12?issue_id=9#review-decision", writing: true,
+    })
+    clearWorkflowRecovery({ forgetIdentity: true })
+    assert.equal(session.size, 0)
+  } finally {
+    globalThis.location = savedLocation
+    delete globalThis.sessionStorage
+  }
 })
 
 test("anonymous session bootstrap does not force navigation", async () => {

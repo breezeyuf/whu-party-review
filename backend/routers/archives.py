@@ -125,7 +125,19 @@ def create_archive(body: dict, db: Session = Depends(get_db), actor: Actor = Dep
         raise forbidden("仅可为本学院下属支部建档案")
     college = db.query(Org).filter(Org.id == branch.parent_id).first()
     username = stu.get("username") or stu.get("student_no")
-    user = db.query(User).filter(User.username == username).first() if username else None
+    accounts = db.query(User).with_for_update().populate_existing()
+    existing_account = "student_user_id" in body
+    if existing_account:
+        student_user_id = body["student_user_id"]
+        if type(student_user_id) is not int or student_user_id < 1:
+            raise unprocessable("学生账号编号无效")
+        user = accounts.filter(User.id == student_user_id).first()
+        if not user or not user.is_active or not branch.is_active or not db.query(UserRole.id).filter(
+            UserRole.user_id == student_user_id, UserRole.role == "STUDENT", UserRole.org_id == branch.id,
+        ).first():
+            raise unprocessable("所选账号不可用于该支部建档，请核对学生身份与支部授权")
+    else:
+        user = accounts.filter(User.username == username).first()
     initial = None
     if not user:
         from services.sessions import mode
@@ -150,7 +162,7 @@ def create_archive(body: dict, db: Session = Depends(get_db), actor: Actor = Dep
     if stage < 1 or stage > 5:
         raise unprocessable("阶段参数无效")
     arch = Archive(
-        student_user_id=user.id, student_no=stu["student_no"], real_name=stu["real_name"],
+        student_user_id=user.id, student_no=stu["student_no"], real_name=user.real_name if existing_account else stu["real_name"],
         gender=stu.get("gender"), ethnicity=stu.get("ethnicity"), birth_date=as_date(stu.get("birth_date")),
         native_place=stu.get("native_place"), id_card_enc=encrypt_field(stu.get("id_card")),
         id_card_masked=mask_id_card(stu.get("id_card")), major=stu.get("major"), class_name=stu.get("class_name"),

@@ -1,5 +1,6 @@
 import { reviewMessage } from "../utils/reviewTerms.js"
 import axios from "axios"
+import { rememberExpiredWorkflow } from "../utils/workflowRecovery.js"
 
 const ACCESS = "prw_access"
 const REFRESH = "prw_refresh"
@@ -62,6 +63,7 @@ api.interceptors.response.use(
       tokenStore.clear()
       if (!reqUrl.startsWith("/auth/") && !location.pathname.startsWith("/login") && !redirecting) {
         redirecting = true
+        rememberExpiredWorkflow(location, original.method)
         location.assign("/login")
       }
       return Promise.reject(toError(payload, 401))

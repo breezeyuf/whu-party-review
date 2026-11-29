@@ -21,6 +21,62 @@ def empty_archive(c, client):
     return response.json()["data"]["archive"]
 
 
+def test_archive_links_existing_login_when_the_student_number_differs(case, as_client):
+    account = new_user(case, "existing_student_login")
+    client = as_client(case.org_admin)
+    payload = {
+        "student_user_id": account.id,
+        "student": {"student_no": "2099990020", "real_name": account.real_name},
+        "branch_id": account.org_id,
+        "current_stage": 1,
+    }
+    count = case.db.query(User).count()
+    response = client.post("/api/archives", json=payload)
+    assert response.status_code == 200, response.text
+    result = response.json()["data"]
+    assert result["archive"]["student_user_id"] == account.id
+    assert result["archive"]["student_no"] == payload["student"]["student_no"]
+    assert "initial_password" not in result
+    assert client.post("/api/archives", json=payload).status_code == 409
+    assert case.db.query(User).count() == count
+
+
+def test_unavailable_target_account_never_creates_a_new_login(case, as_client):
+    account = new_user(case, "unavailable_student_login")
+    client = as_client(case.org_admin)
+    payload = {
+        "student_user_id": account.id,
+        "student": {"student_no": "2099990021", "real_name": account.real_name},
+        "branch_id": case.branches[1].id,
+        "current_stage": 1,
+    }
+    count = case.db.query(User).count()
+    assert client.post("/api/archives", json=payload).status_code == 422
+    payload["branch_id"] = account.org_id
+    account.is_active = False
+    case.db.flush()
+    assert client.post("/api/archives", json=payload).status_code == 422
+    payload["student_user_id"] = account.id + 1000000
+    assert client.post("/api/archives", json=payload).status_code == 422
+    assert case.db.query(User).count() == count
+    assert case.db.query(Archive).filter(Archive.student_user_id == account.id).count() == 0
+
+
+def test_student_cannot_upload_to_a_noncurrent_draft_stage(case, as_client):
+    case.arch_a.current_stage = 1
+    case.db.flush()
+    client = as_client(case.student)
+    before = case.db.query(Material).count()
+    response = client.post(
+        f"/api/archives/{case.arch_a.id}/materials",
+        data={"stage_code": "2"},
+        files={"file": ("fictional.png", b"fixture", "image/png")},
+    )
+    assert response.status_code == 409, response.text
+    assert "当前培养阶段" in response.json()["message"]
+    assert case.db.query(Material).count() == before
+
+
 def test_delete_unused_user_preserves_creation_audit_and_removes_grants(case, as_client):
     u = new_user(case)
     case.add(AuditLog, user_id=case.org_admin.id, username="org_admin", role="ORG_ADMIN",

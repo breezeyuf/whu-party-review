@@ -15,7 +15,7 @@ export default function IssueCard({ issue, active, onSelect, actions, footer }) 
     issue.needs_human_judgement ? "需人工核实" : "", issue.is_new_in_recheck ? "本轮新增" : ""].filter(Boolean)
   return (
     <article id={`issue-${issue.id}`} tabIndex={active ? -1 : undefined}
-      className={`surface-card p-3 ${onSelect ? "cursor-pointer" : ""} ${active ? "border-primary" : ""}`}
+      className={`surface-card min-w-0 p-3 [overflow-wrap:anywhere] ${onSelect ? "cursor-pointer" : ""} ${active ? "border-primary" : ""}`}
       onClick={onSelect ? (event) => onSelect(issue, event.currentTarget.querySelector("button[aria-pressed]")) : undefined}
     >
       <div className="flex flex-wrap items-center gap-1.5">

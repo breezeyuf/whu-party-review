@@ -6,13 +6,23 @@ import FilterBar from "../common/FilterBar"
 import { ErrorState } from "../common/States"
 import { validDate } from "../../utils/adminWorkflow"
 
+const FILTER_KEYS = ["batch_id", "college_id", "branch_id", "stage_code", "date_from", "date_to"]
+
+export function statsFiltersFromSearch(search) {
+  return Object.fromEntries(FILTER_KEYS.flatMap(key => search.get(key) ? [[key, search.get(key)]] : []))
+}
+
+export function statsSearchFromFilters(filters) {
+  return new URLSearchParams(FILTER_KEYS.flatMap(key => filters[key] ? [[key, filters[key]]] : []))
+}
+
 export function statsDateError({ date_from, date_to }) {
   if ([date_from, date_to].some(value => value && !validDate(value))) return "请选择有效的起止日期。"
   if (date_from && date_to && date_from > date_to) return "结束日期不能早于开始日期。"
   return ""
 }
 
-export default function StatsFilters({ value, onChange, exportMode = false, dateError }) {
+export default function StatsFilters({ value, onChange, dateError }) {
   const { activeRole } = useAuth()
   const options = useRequest(async () => {
     const [orgs, first] = await Promise.all([listOrgs({ flat: true }), listBatches({ page: 1, page_size: 100 })])
@@ -35,7 +45,7 @@ export default function StatsFilters({ value, onChange, exportMode = false, date
       { key: "stage_code", label: "阶段", type: "select", metaKey: "stages" },
     ]} advancedFields={[
       { key: "college_id", label: "学院", type: "select", options: colleges.map((o) => ({ code: o.id, name: o.name })) },
-      ...(!exportMode ? [{ key: "branch_id", label: "支部", type: "select", options: branches.map((o) => ({ code: o.id, name: o.name })) }] : []),
+      { key: "branch_id", label: "支部", type: "select", options: branches.map((o) => ({ code: o.id, name: o.name })) },
       { key: "date_from", label: "开始日期", type: "date" },
       { key: "date_to", label: "结束日期", type: "date", invalid: !!dateError, describedBy: dateError ? "stats-date-error" : undefined },
     ]} />

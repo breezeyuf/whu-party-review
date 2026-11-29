@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
 import DataTable, { Pager } from "../../components/common/DataTable"
@@ -27,11 +27,16 @@ export default function ArchiveListPage() {
   const toast = useToast()
   const { activeRole } = useAuth()
   const canCreate = canManageArchive(activeRole)
+  const canLinkAccount = ["ORG_ADMIN", "COLLEGE_REVIEWER"].includes(activeRole?.role)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const studentAccount = canLinkAccount ? location.state?.studentAccount : null
   const { query, setQuery, setPage } = usePagination()
   const req = useRequest(() => listArchives(query), [JSON.stringify(query)])
   const batches = useRequest(() => listBatches({ page_size: 200 }), [])
   const orgs = useRequest(() => listOrgs({ flat: true }), [], { immediate: canCreate })
-  const branches = availableBranches(orgs.data || [], activeRole)
+  const available = availableBranches(orgs.data || [], activeRole)
+  const branches = studentAccount ? available.filter(branch => studentAccount.branchIds.includes(branch.id)) : available
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState("")
@@ -55,23 +60,36 @@ export default function ArchiveListPage() {
   const [form, setForm] = useState(EMPTY)
   const [password, setPassword] = useState("")
   const [saving, setSaving] = useState(false)
-  const close = () => { if (!saving) setOpen(false) }
+  const [saveError, setSaveError] = useState("")
+  const selectedBranch = form.branch_id || (studentAccount && branches.length === 1 ? String(branches[0].id) : "")
+  const close = () => {
+    if (saving) return
+    setOpen(false)
+    if (studentAccount) {
+      setForm(EMPTY)
+      setSaveError("")
+      navigate({ pathname: location.pathname, search: location.search }, { replace: true })
+    }
+  }
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
   const save = async () => {
     if (saving) return
     if (form.birth_date && !validDate(form.birth_date)) { toast.error("出生日期无效"); return }
-    if (!form.real_name.trim() || !form.student_no.trim() || !branches.some((b) => Number(b.id) === Number(form.branch_id))) {
-      toast.error("请填写姓名、学号并选择支部")
+    const studentName = studentAccount?.name || form.real_name.trim()
+    if (!studentName || !form.student_no.trim() || !branches.some((b) => Number(b.id) === Number(selectedBranch))) {
+      setSaveError(studentAccount ? "请填写学号并选择账号已获授权的支部" : "请填写姓名、学号并选择支部")
       return
     }
     setSaving(true)
+    setSaveError("")
     try {
       const res = await createArchive({
+        ...(studentAccount ? { student_user_id: studentAccount.id } : {}),
         student: {
-          real_name: form.real_name.trim(),
-          gender: form.gender,
+          real_name: studentName,
+          gender: studentAccount ? studentAccount.gender || undefined : form.gender,
           student_no: form.student_no.trim(),
           major: form.major || undefined,
           class_name: form.class_name || undefined,
@@ -79,16 +97,19 @@ export default function ArchiveListPage() {
           birth_date: form.birth_date || undefined,
           native_place: form.native_place || undefined,
         },
-        branch_id: Number(form.branch_id),
+        branch_id: Number(selectedBranch),
         batch_id: form.batch_id ? Number(form.batch_id) : undefined,
         current_stage: Number(form.current_stage),
       })
       setPassword(res.initial_password || "")
-      toast.success("档案已创建")
-      if (!res.initial_password) setOpen(false)
-      req.reload().catch(() => {})
+      toast.success(studentAccount ? "已为原登录账号建立档案" : "档案已创建")
+      if (studentAccount) navigate(`/archives/${res.archive.id}`, { replace: true })
+      else {
+        if (!res.initial_password) setOpen(false)
+        req.reload().catch(() => {})
+      }
     } catch (e) {
-      toast.error(e.message || "创建失败")
+      setSaveError(e.message || "创建失败")
     } finally {
       setSaving(false)
     }
@@ -96,7 +117,7 @@ export default function ArchiveListPage() {
 
   return (
     <div>
-      <PageHeader title="发展档案" extra={canCreate && <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm({ ...EMPTY, branch_id: branches.length === 1 ? String(branches[0].id) : "" }); setPassword(""); setOpen(true) }}>新建档案</button>} />
+      <PageHeader title="发展档案" extra={canCreate && <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm({ ...EMPTY, branch_id: branches.length === 1 ? String(branches[0].id) : "" }); setPassword(""); setSaveError(""); setOpen(true) }}>新建档案</button>} />
       <FilterBar
         values={query}
         onChange={setQuery}
@@ -142,11 +163,11 @@ export default function ArchiveListPage() {
         message={<><span className="block mb-2">{deleteTarget?.real_name}（{deleteTarget?.student_no}）</span>
           <span className="block">仅删除没有材料、日期及办理记录的空档案，学生登录账号将保留。如需删除账号，请再到用户管理操作。</span>
           {deleteError && <span role="alert" className="block mt-3 text-error">{deleteError}</span>}</>} />
-      <Modal open={open} title="新建发展档案" onClose={close} footer={
+      <Modal open={open || !!studentAccount} title={studentAccount ? "为已有账号建档" : "新建发展档案"} onClose={close} footer={
         password ? <button type="button" className="btn btn-primary btn-sm" onClick={close}>知道了</button> : (
           <>
             <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={close}>取消</button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={saving || orgs.loading || !!orgs.error || !branches.length} onClick={save}>{saving ? "创建中…" : "创建"}</button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={saving || orgs.loading || !!orgs.error || !branches.length} onClick={save}>{saving ? "创建中…" : studentAccount ? "建立档案" : "创建"}</button>
           </>
         )
       }>
@@ -155,12 +176,16 @@ export default function ArchiveListPage() {
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {orgs.error && <div className="sm:col-span-2"><ErrorState error={orgs.error} onRetry={() => orgs.reload().catch(() => {})} /></div>}
-            <input className="input input-bordered input-sm" placeholder="姓名" value={form.real_name} onChange={(e) => set("real_name", e.target.value)} />
-            <input className="input input-bordered input-sm" placeholder="学号" value={form.student_no} onChange={(e) => set("student_no", e.target.value)} />
-            <select className="select select-bordered select-sm" value={form.gender} onChange={(e) => set("gender", e.target.value)}>
+            {studentAccount ? <div className="space-y-1 rounded bg-base-200 p-3 text-sm sm:col-span-2">
+              <p>{studentAccount.name} · 登录账号 <strong className="[overflow-wrap:anywhere]">{studentAccount.username}</strong></p>
+              <p className="text-xs text-base-content/65">档案将与此账号关联，学生可以继续用原账号登录。</p>
+            </div> : canLinkAccount && <p className="text-sm text-base-content/65 sm:col-span-2">学生已有登录账号时，请从<Link to="/admin/users" className="link mx-1">用户管理</Link>选择「为此账号建档」。</p>}
+            {!studentAccount && <input className="input input-bordered input-sm" placeholder="姓名" value={form.real_name} onChange={(e) => set("real_name", e.target.value)} />}
+            <label className="space-y-1 text-xs">学号<input className="input input-bordered input-sm w-full" placeholder="学号" value={form.student_no} onChange={(e) => set("student_no", e.target.value)} />{studentAccount && <span className="block text-base-content/65">填写实际学号。学生仍用上方账号登录。</span>}</label>
+            {!studentAccount && <select className="select select-bordered select-sm" value={form.gender} onChange={(e) => set("gender", e.target.value)}>
               <option>男</option><option>女</option>
-            </select>
-            <select aria-label="所属支部" className="select select-bordered select-sm" value={form.branch_id} disabled={saving || orgs.loading} onChange={(e) => set("branch_id", e.target.value)}>
+            </select>}
+            <select aria-label="所属支部" className="select select-bordered select-sm" value={selectedBranch} disabled={saving || orgs.loading} onChange={(e) => set("branch_id", e.target.value)}>
               <option value="">{orgs.loading ? "正在加载支部…" : "选择所属支部"}</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
@@ -176,6 +201,8 @@ export default function ArchiveListPage() {
             <input aria-label="民族" className="input input-bordered input-sm" placeholder="民族" value={form.ethnicity || ""} onChange={(e) => set("ethnicity", e.target.value)} />
             <label className="text-xs">出生日期<input aria-label="出生日期" type="date" className="input input-bordered input-sm w-full" value={form.birth_date || ""} onChange={(e) => set("birth_date", e.target.value)} /></label>
             <input aria-label="籍贯" className="input input-bordered input-sm" placeholder="籍贯" value={form.native_place || ""} onChange={(e) => set("native_place", e.target.value)} />
+            {studentAccount && !orgs.loading && !orgs.error && !branches.length && <p className="text-xs text-error sm:col-span-2" role="alert">此账号没有可办理建档的支部，请返回用户管理核对学生授权。</p>}
+            {saveError && <p className="text-xs text-error sm:col-span-2" role="alert">{saveError}</p>}
           </div>
         )}
       </Modal>

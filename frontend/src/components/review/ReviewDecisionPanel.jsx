@@ -43,10 +43,13 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
   const confirmAction = async () => {
     if (!pendingAction) return
     setError("")
-    if (pendingAction === "pass") await onPass({ level, decision: "pass", comment: comment.trim(), report_id: submission.latest_report?.id })
-    if (pendingAction === "file") await onFile({ comment: comment.trim() })
     if (pendingAction === "handover") await onHandover({ human_decision: decision, handover_reason: reason.trim(), issue_ids: handoverIds })
-    else clearDecisionDraft()
+    else {
+      const result = pendingAction === "pass"
+        ? await onPass({ level, decision: "pass", comment, report_id: submission.latest_report?.id })
+        : await onFile({ comment })
+      if (result !== false) clearDecisionDraft()
+    }
     setPendingAction(null)
   }
 
@@ -104,8 +107,8 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
         )}
         {can.review && returning && (
           <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy || !!returnReason} onClick={() => wrap(async () => {
-            await onReturn({ level, decision: "return", comment: comment.trim(), issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id })
-            clearDecisionDraft()
+            const result = await onReturn({ level, decision: "return", comment, issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id })
+            if (result !== false) clearDecisionDraft()
           })}>
             确认退回
           </button>
