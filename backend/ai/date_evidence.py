@@ -5,7 +5,7 @@ from sqlalchemy import and_
 from models import ParseResult, TimeNodeExtraction, Material, Submission, ArchiveTimeNode, TimeNodeDef, MaterialType
 
 MIN_CONFIDENCE = .7
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 REVIEW_CODE = 'DATE-REVIEW'
 REVIEW_PREFIX = '待人工确认日期：'
 
@@ -24,7 +24,12 @@ def _number(value):
     return number if isfinite(number) and 0 <= number <= 1 else None
 
 
-def evidence_state(row, pages=None):
+def _page_text(pages):
+    return '\n'.join(page.get('text') or '\n'.join(block.get('text') or '' for block in page.get('blocks') or [])
+                     for page in pages or [])
+
+
+def evidence_state(row, pages=None, *, full_text=None):
     """Return usable, reason, and recognition-bounded confidence; never erase values."""
     confidence = _number(_get(row, 'confidence'))
     if _get(row, 'method') == 'MANUAL':
@@ -39,14 +44,20 @@ def evidence_state(row, pages=None):
     if _get(row, 'confidence') is not None and (confidence is None or confidence < MIN_CONFIDENCE):
         reason = '抽取置信度不足，须对照原图确认'
     page_no, raw, box = _get(row, 'page_no'), _get(row, 'raw_text') or '', _get(row, 'bbox')
+    if _get(row, 'node_code') == 'T02' and _get(row, 'value_date'):
+        from ai.extract import application_date_evidence
+        text = full_text or _page_text(pages)
+        if text.strip():
+            candidate = application_date_evidence(text)
+            if candidate is None or candidate['date'] != _get(row, 'value_date'):
+                reason = reason or '原文不能明确支持此申请日期，须核对申请日期或落款'
     range_values = {_get(row, 'value_date'), _get(row, 'value_end_date')} - {None} if _get(row, 'value_end_date') else set()
     # Older rule extraction used the document-wide minimum/maximum as T10's
     # range. High OCR confidence does not prove those dates belong together.
     if range_values and _get(row, 'method') == 'RULE' and pages and _get(row, 'node_code') in ('T10', 'T11'):
         from ai.date_ranges import explicit_ranges
         from ai.dates import find_dates
-        text = '\n'.join(page.get('text') or '\n'.join(block.get('text') or '' for block in page.get('blocks') or [])
-                         for page in pages)
+        text = _page_text(pages)
         keywords = ['培训', '学时', '结业'] if _get(row, 'node_code') == 'T10' else ['公示']
         candidates = explicit_ranges(text, find_dates(text), keywords, typed=True)
         matching = [hit for hit in candidates if hit['date'] == _get(row, 'value_date')
@@ -103,9 +114,9 @@ def _overlap(a, b):
         return True
 
 
-def bound_extractions(rows, pages):
+def bound_extractions(rows, pages, *, full_text=None):
     for row in rows:
-        usable, reason, confidence = evidence_state(row, pages)
+        usable, reason, confidence = evidence_state(row, pages, full_text=full_text)
         if confidence is not None:
             row['confidence'] = confidence
         if not usable:
@@ -128,7 +139,10 @@ def states_for(db, rows, *, node_defs=None, material_types=None):
     states, pending_ids = {}, []
     for row in rows:
         version = _get(row, 'material_version_id')
-        state = evidence_state(row, parsed[version].pages if version in parsed else None)
+        source = parsed.get(version)
+        # DOCX previews are reflowed and may split a label or signature across lines.
+        full_text = source.full_text if source is not None and source.parser == 'DOCX' else None
+        state = evidence_state(row, source.pages if source is not None else None, full_text=full_text)
         if _get(row, 'method') in ('RULE', 'LLM') and _get(row, 'material_id') in materials:
             from ai.node_sources import source_verdict
             material = materials[row.material_id]

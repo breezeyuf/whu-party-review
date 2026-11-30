@@ -83,7 +83,8 @@ def _check_one(rule: CheckRule, m, ver, pr: ParseResult | None, t) -> list[Issue
             "body": len(text) > 80,
             "closing": fields.get("closing") or ("此致" in text or "敬礼" in text),
             "signature": fields.get("signature_name") or any(k in text[-200:] for k in ("签名", "汇报人", "申请人")),
-            "date": fields.get("signature_date") or any(ch in text[-120:] for ch in ("年", "-")),
+            "date": fields.get("signature_date") or (code != 'APPLICATION_LETTER'
+                     and any(ch in text[-120:] for ch in ("年", "-"))),
         }
         if any(not isinstance(k, str) or k not in mapping for k in need):
             return None

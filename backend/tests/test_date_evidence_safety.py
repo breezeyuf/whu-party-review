@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 from types import SimpleNamespace
 
-from ai.extract import extract_nodes
+from ai.extract import extract_fields, extract_nodes
 from ai.date_evidence import POLICY_VERSION
 import pytest
 
@@ -20,6 +20,40 @@ def test_ocr_date_keeps_recognition_confidence_instead_of_syntax_confidence():
     rows = extract_nodes(scan()[0]['text'], scan(), SimpleNamespace(date_node_map={'signature_date': 'T02'}), [])
     assert rows[0]['value_date'] == date(2026, 9, 15)
     assert rows[0]['confidence'] == .2
+
+
+@pytest.mark.parametrize(('ending', 'expected'), [
+    ('申请人：样例甲', None),
+    ('申请人出生日期\n2004年5月12日', None),
+    ('2026年4月12日参加志愿活动。\n申请人：样例甲', None),
+    ('申请人：样例甲\n2026年9月15日\n打印日期：2026年9月16日', date(2026, 9, 15)),
+    ('申请日期：\n２０２６年９月１５日', date(2026, 9, 15)),
+    ('申请日期：2026年9月15日\n落款日期：2026年9月16日', None),
+])
+def test_application_date_requires_evidence_from_application_or_signature(ending, expected):
+    text = '入党申请书\n出生日期：2004年5月12日\n' + ending
+    fields = extract_fields(text)
+    assert fields['birth_date'] == '2004-05-12'
+    assert fields.get('signature_date') == (expected.isoformat() if expected else None)
+    material_type = SimpleNamespace(date_node_map={'signature_date': 'T02', 'field:出生日期': 'T01'})
+    rows = {r['node_code']: r for r in extract_nodes(text, [], material_type, [])}
+    assert rows['T01']['value_date'] == date(2004, 5, 12)
+    assert rows['T02']['value_date'] == expected
+    if expected is None:
+        assert rows['T02']['raw_text'] is None
+
+
+def test_existing_t02_without_application_evidence_is_excluded_from_active_archive(case):
+    m, v = parsed_material(case)
+    parsed = case.db.query(ParseResult).filter_by(version_id=v.id).one()
+    parsed.pages = [{'page_no': 1, 'source': 'text', 'text': '入党申请书\n出生日期：2004年5月12日\n申请人：样例甲'}]
+    row = case.add(TimeNodeExtraction, archive_id=case.arch.id, material_id=m.id,
+        material_version_id=v.id, node_code='T02', value_date=date(2004, 5, 12), raw_text='2004年5月12日',
+        page_no=1, confidence=.9, method='RULE', is_current=True, created_at=now())
+    merge_archive_nodes(case.db, case.arch.id)
+    node = node_map_for_archive(case.db, case.arch.id)['T02']
+    assert node['date'] is None and node['sources'][0]['usable'] is False
+    assert row.value_date == date(2004, 5, 12)
 
 
 def test_low_confidence_date_is_candidate_but_not_rule_input(case):

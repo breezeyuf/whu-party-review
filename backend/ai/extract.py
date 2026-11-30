@@ -17,8 +17,34 @@ FIELD_PATTERNS = [
     ("branch", r"(?:党支部|所在支部)[:：\s]*([^\n]{2,30})"),
 ]
 
+APPLICATION_DATE_LABEL = re.compile(
+    r"(?:^|[，,；;。\s])(?:(?:递交)?(?:入党)?申请(?:书)?(?:日期|时间)|落款(?:日期|时间)?|签署日期|署名日期)[:：\s]*$"
+)
+APPLICATION_SIGNER = re.compile(r"(?:申请人|签名|署名)(?:\s*[:：]\s*|\s+)[^\s，。；:：]{2,12}")
 
-def extract_fields(text: str) -> dict[str, Any]:
+
+def application_date_evidence(text: str) -> Optional[dict]:
+    """Accept a labelled date or a date attached to the applicant's signature."""
+    candidates = {}
+    for hit in find_dates(text):
+        if not hit['date']:
+            continue
+        previous, _, prefix = text[:hit['start']].rpartition('\n')
+        prior_line = previous.rstrip().rpartition('\n')[2].strip()
+        prefix = prefix.strip()
+        suffix = text[hit['end']:].partition('\n')[0].strip()
+        labelled = APPLICATION_DATE_LABEL.search(prefix) or (not prefix and APPLICATION_DATE_LABEL.search(prior_line))
+        signed = not suffix.strip('。；;.') and (
+            APPLICATION_SIGNER.fullmatch(prefix) or (
+                re.fullmatch(r"(?:日期[:：\s]*)?", prefix) and APPLICATION_SIGNER.fullmatch(prior_line)
+            )
+        )
+        if labelled or signed:
+            candidates[hit['date']] = hit
+    return next(iter(candidates.values())) if len(candidates) == 1 else None
+
+
+def extract_fields(text: str, *, application_letter: bool = False) -> dict[str, Any]:
     fields: dict[str, Any] = {}
     if not text:
         return fields
@@ -38,12 +64,14 @@ def extract_fields(text: str) -> dict[str, Any]:
             m = re.search(r"(?:汇报人|申请人|志愿人|签名)[:：\s]*([^\s，。]{2,10})", ln)
             if m:
                 fields["signature_name"] = m.group(1)
-    dates = find_dates(text)
-    if dates:
-        last = dates[-1]
-        if last.get("date"):
-            fields["signature_date"] = last["date"].isoformat()
-            fields["signature_date_raw"] = text[last['start']:last['end']].strip()
+    if application_letter or any(re.sub(r"\s+", "", line) == "入党申请书" for line in lines[:5]):
+        signature_date = application_date_evidence(text)
+    else:
+        dates = find_dates(text)
+        signature_date = dates[-1] if dates else None
+    if signature_date and signature_date['date']:
+        fields["signature_date"] = signature_date["date"].isoformat()
+        fields["signature_date_raw"] = text[signature_date['start']:signature_date['end']].strip()
     for key, pat in FIELD_PATTERNS:
         m = re.search(pat, text.translate(FULLWIDTH) if key == 'birth_date' else text)
         if m:
@@ -67,7 +95,7 @@ def extract_nodes(text: str, pages: list, type_row, node_defs: list) -> list[dic
     if type_row and type_row.date_node_map:
         date_map = type_row.date_node_map or {}
     node_defs = eligible_nodes(node_defs, type_row)
-    fields = extract_fields(text)
+    fields = extract_fields(text, application_letter=date_map.get('signature_date') == 'T02')
     dates = find_dates(text)
     range_defs = {nd.code: nd for nd in node_defs if nd.value_kind == 'DATE_RANGE'}
     for field_key, node_code in date_map.items():
@@ -117,10 +145,15 @@ def extract_nodes(text: str, pages: list, type_row, node_defs: list) -> list[dic
         if any(r["node_code"] == nd.code for r in results):
             continue
         hits = []
-        for d in dates:
-            ctx = text[max(0, d["start"] - 30): d["end"] + 12]
-            if any(k in ctx for k in kws):
-                hits.append(d)
+        if nd.code == 'T02':
+            hit = application_date_evidence(text)
+            if hit:
+                hits.append(hit)
+        else:
+            for d in dates:
+                ctx = text[max(0, d["start"] - 30): d["end"] + 12]
+                if any(k in ctx for k in kws):
+                    hits.append(d)
         # Do not guess a thought-report date from an unrelated date elsewhere
         # in the document (for example, a birth date in an autobiography).
         # False positives contaminate the archive timeline and can affect rules.
@@ -141,7 +174,7 @@ def extract_nodes(text: str, pages: list, type_row, node_defs: list) -> list[dic
                 "method": "RULE",
             })
     from ai.date_evidence import bound_extractions
-    return bound_extractions(bound_sources(results, node_defs, type_row), pages)
+    return bound_extractions(bound_sources(results, node_defs, type_row), pages, full_text=text)
 
 
 def _find_hours(text: str) -> Optional[float]:

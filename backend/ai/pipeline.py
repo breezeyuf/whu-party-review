@@ -124,7 +124,8 @@ def parse_version(db: Session, version_id: int, *, rule_set=None, context=None, 
             material.type_status = cls["type_status"]
         type_row = (rule_set.types.get(material.type_id) if rule_set else
                     db.query(MaterialType).filter(MaterialType.id == material.type_id).first()) if material.type_id else None
-        fields = extract_fields(result.get("full_text") or "")
+        application_letter = (getattr(type_row, 'date_node_map', None) or {}).get('signature_date') == 'T02'
+        fields = extract_fields(result.get("full_text") or "", application_letter=application_letter)
         result["extracted_fields"] = fields
         nodes = rule_set.rows("time_node_defs") if rule_set else db.query(TimeNodeDef).filter(TimeNodeDef.is_active.is_(True)).all()
         extractions = extract_nodes(result.get("full_text") or "", result.get("pages") or [], type_row, nodes)
@@ -136,7 +137,7 @@ def parse_version(db: Session, version_id: int, *, rule_set=None, context=None, 
         # A retry of the same file must keep manually checked node values. New
         # file versions still replace all sources from the old version.
         from ai.date_evidence import bound_extractions
-        extractions = bound_extractions(extractions, result.get('pages') or [])
+        extractions = bound_extractions(extractions, result.get('pages') or [], full_text=result.get('full_text'))
         manual = db.query(TimeNodeExtraction).filter(
             TimeNodeExtraction.material_version_id == ver.id,
             TimeNodeExtraction.is_current.is_(True),
