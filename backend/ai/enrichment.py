@@ -21,7 +21,9 @@ def classify_fallback(db, text, result, types, threshold, *, archive=None, rule_
 def extract_fallback(db, text, pages, extractions, nodes, *, archive=None, rule_set=None, material_type=None):
     nodes = eligible_nodes(nodes, material_type)
     found = {r['node_code'] for r in extractions if r.get('value_date')}
-    missing = {n.code:n for n in nodes if n.code not in found and n.value_kind != 'DERIVED'}
+    # T02 requires a labelled application date or signature evidence; a model
+    # quoting an unrelated date from the application does not establish either.
+    missing = {n.code:n for n in nodes if n.code not in found and n.code != 'T02' and n.value_kind != 'DERIVED'}
     if not missing or not text.strip(): return extractions, None
     answer, error, _ = chat_json(db,'EXTRACT',{'nodes':'\n'.join(f'{n.code}: {n.name}' for n in missing.values()),'text':text},archive=archive,rule_set=rule_set)
     if error: return extractions, error
