@@ -6,7 +6,7 @@ import { useRequest } from "../../hooks/useRequest"
 import { aiQuality } from "../../api/stats"
 import { categoryName } from "../../utils/format"
 import { useMeta } from "../../context/MetaContext"
-import StatsFilters from "../../components/charts/StatsFilters"
+import StatsFilters, { statsDateError } from "../../components/charts/StatsFilters"
 
 function pct(n) {
   if (n == null) return "—"
@@ -16,7 +16,8 @@ function pct(n) {
 export default function AiQualityPage() {
   const meta = useMeta()
   const [filters, setFilters] = useState({})
-  const req = useRequest(() => aiQuality(filters), [JSON.stringify(filters)])
+  const dateError = statsDateError(filters)
+  const req = useRequest(() => aiQuality(filters), [JSON.stringify(filters)], { immediate: !dateError })
   const d = req.data || {}
   const hasReviewed = Number(d.reviewed) > 0
   const byCat = Object.entries(d.by_category || {}).map(([code, n]) => ({ name: categoryName(meta, code), value: n }))
@@ -26,8 +27,8 @@ export default function AiQualityPage() {
       <PageHeader title="AI审核成效">
         人工确认率、误报率与人工新增问题，用来衡量减负效果。数字来自审核员对 AI 问题的处置，不是预设目标。
       </PageHeader>
-      <StatsFilters value={filters} onChange={setFilters} />
-      {req.loading && !req.data ? <Loading /> : req.error ? <ErrorState error={req.error} onRetry={req.reload} /> : (
+      <StatsFilters value={filters} onChange={setFilters} dateError={dateError} />
+      {dateError ? null : req.loading && !req.data ? <Loading /> : req.error ? <ErrorState error={req.error} onRetry={req.reload} /> : (
         <>
           {!hasReviewed && <div className="surface-card mb-4 p-4 text-sm" role="status">暂无人工核验样本，确认率与误报率暂不能评价。请先在审核工作区确认、修改或驳回问题。</div>}
           <section aria-label="审核成效概览" className="surface-card stat-grid mb-4">

@@ -65,11 +65,14 @@ test("parse failure directs to the failed material without claiming approval", (
   assert.equal(notice.to, "/materials/12")
   assert.match(notice.description, /不表示材料已通过/)
   assert.match(studentFlowNotice(draft, { taskPending: true }).title, /进行/)
+  assert.match(studentFlowNotice({ ...draft, status: "BRANCH_REVIEW", ai_status: "QUEUED" }).title, /已提交，系统检查中/)
 })
 
 test("material return links preserve report or issue context and reject arbitrary destinations", () => {
   const link = (id, query) => studentMaterialReturn(id, new URLSearchParams(query)).to
   assert.equal(link(101, "from=self-check&report=201"), "/my/self-check/101?report=201")
+  assert.equal(link(101, "from=self-check&report=201&issue_id=7&issue_severity=BLOCK"), "/my/self-check/101?report=201&issue_id=7&issue_severity=BLOCK")
+  assert.equal(link(101, "from=rectification&issue_id=7&issue_view=all&issue_review=CONFIRMED"), "/my/rectification?issue_id=7&issue_view=all&issue_review=CONFIRMED")
   assert.equal(link(101, "from=rectification&issue_id=7"), "/my/rectification?issue_id=7")
   assert.equal(link(101, "from=https://example.com"), "/my/materials")
   assert.equal(link(-1, "from=self-check"), "/my/materials")

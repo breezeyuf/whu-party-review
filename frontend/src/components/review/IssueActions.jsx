@@ -29,12 +29,12 @@ export default function IssueActions({ issue, onChanged, disabled = false }) {
   return (
     <div className="w-full">
       <div className="flex flex-wrap gap-1">
-        {issue.review_status === "PENDING" && <button type="button" className="btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => run("confirm")}>确认问题</button>}
+        {issue.review_status === "PENDING" && <button type="button" className="issue-action btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => run("confirm")}>确认问题</button>}
         {issue.review_status !== "REJECTED" && <>
-          <button type="button" className="btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => { setError(""); setOpen(open === "reject" ? "" : "reject") }}>驳回误报</button>
-          <button type="button" className="btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => { setError(""); setOpen(open === "modify" ? "" : "modify") }}>修改并确认</button>
+          <button type="button" className="issue-action btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => { setError(""); setOpen(open === "reject" ? "" : "reject") }}>驳回误报</button>
+          <button type="button" className="issue-action btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => { setError(""); setOpen(open === "modify" ? "" : "modify") }}>修改并确认</button>
         </>}
-        {issue.review_status !== "PENDING" && <button type="button" className="btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => run("reset")}>{issue.review_status === "REJECTED" ? "撤销驳回" : "恢复待确认"}</button>}
+        {issue.review_status !== "PENDING" && <button type="button" className="issue-action btn btn-outline btn-xs" disabled={busy || disabled} onClick={() => run("reset")}>{issue.review_status === "REJECTED" ? "撤销驳回" : "恢复待确认"}</button>}
       </div>
       {open && (
         <div className="mt-2 space-y-2">

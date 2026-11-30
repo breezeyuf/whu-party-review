@@ -52,7 +52,7 @@ export default function ChecklistsPage() {
     if (edit?.id) await checklists.update(edit.id, body)
     else await checklists.create(body)
     toast.success("已保存")
-    req.reload()
+    req.reload().catch(() => {})
   }
 
   return (
@@ -89,7 +89,7 @@ export default function ChecklistsPage() {
         </div>
       )}
       <RuleFormModal open={!!edit} title={edit?.id ? "编辑清单条目" : "新增清单条目"} fields={fields} initial={edit || {}} onClose={() => setEdit(null)} onSubmit={save} />
-      <ConfirmDialog open={!!removeId} danger title="删除清单条目" message="删除后对新校验生效，已有报告不受影响。" onClose={() => setRemoveId(null)} onConfirm={async () => { await checklists.remove(removeId); setRemoveId(null); req.reload() }} />
+      <ConfirmDialog open={!!removeId} danger title="删除清单条目" message="删除后对新校验生效，已有报告不受影响。" onClose={() => setRemoveId(null)} onConfirm={async () => { await checklists.remove(removeId); setRemoveId(null); req.reload().catch(() => {}) }} />
     </div>
   )
 }

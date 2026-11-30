@@ -1,15 +1,21 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { ConfirmDialog } from "../common/Modal"
 import { useMeta } from "../../context/MetaContext"
 import { levelName } from "../../utils/format"
+import { workflowDrafts } from "../../utils/workflowDrafts"
 import { PASS_RULE_TEXT, passBlockReason, reportBlockReason, sameId } from "../../utils/review"
 
-export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, onPass, onReturn, onFile, onHandover }) {
+export default function ReviewDecisionPanel({ submission, issues = [], issuesReady = true, draftScope, awaitingPass = false, onPass, onReturn, onFile, onHandover }) {
   const meta = useMeta()
   const can = submission?.can || {}
   const level = submission?.level
-  const [comment, setComment] = useState("")
-  const [deadline, setDeadline] = useState("")
+  const drafts = useMemo(() => workflowDrafts(draftScope), [draftScope])
+  const [comment, setComment] = useState(() => drafts.get("comment") ?? "")
+  const [deadline, setDeadline] = useState(() => drafts.get("deadline") ?? "")
+  const clearDecisionDraft = () => {
+    drafts.delete("comment")
+    drafts.delete("deadline")
+  }
   const [picked, setPicked] = useState([])
   const [handoverPicked, setHandoverPicked] = useState([])
   const [decision, setDecision] = useState("CONFIRM")
@@ -36,18 +42,25 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
 
   const confirmAction = async () => {
     if (!pendingAction) return
-    let ok = false
-    if (pendingAction === "pass") ok = await wrap(() => onPass({ level, decision: "pass", comment: comment.trim(), report_id: submission.latest_report?.id }))
-    if (pendingAction === "file") ok = await wrap(() => onFile({ comment: comment.trim() }))
-    if (pendingAction === "handover") ok = await wrap(() => onHandover({ human_decision: decision, handover_reason: reason.trim(), issue_ids: handoverIds }))
-    if (ok) setPendingAction(null)
+    setError("")
+    if (pendingAction === "handover") await onHandover({ human_decision: decision, handover_reason: reason.trim(), issue_ids: handoverIds })
+    else {
+      const result = pendingAction === "pass"
+        ? await onPass({ level, decision: "pass", comment, report_id: submission.latest_report?.id })
+        : await onFile({ comment })
+      if (result !== false) clearDecisionDraft()
+    }
+    setPendingAction(null)
   }
 
   const toggle = (setter, id) => setter((list) => list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
 
   return (
-    <div className="surface-card space-y-3 p-4">
-      <h2 className="text-base font-semibold">{level === "ORG" ? "备案结论" : "作出审核决定"} <span className="ml-2 text-sm font-normal text-base-content/60">{levelName(meta, level)}</span></h2>
+    <div className="surface-card space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-base-300 pb-3">
+        <h2 className="text-base font-semibold">{level === "ORG" ? "备案结论" : "作出审核决定"}</h2>
+        <p className="text-xs text-base-content/70">{levelName(meta, level)}</p>
+      </div>
       {can.handover && (
         <div className="rounded border border-warning/40 bg-warning/10 p-3 text-sm">
           <div className="font-medium">待人工审核</div>
@@ -69,7 +82,10 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
           {handoverReason && <p className="mt-1 text-xs text-warning">{handoverReason}</p>}
         </div>
       )}
-      {(can.review || can.file) && <textarea aria-label="审核意见" className="textarea textarea-bordered w-full text-sm" disabled={busy} rows={3} placeholder="审核意见" value={comment} onChange={(e) => setComment(e.target.value)} />}
+      {(can.review || can.file) && <label className="form-control gap-2 text-sm">
+        <span className="font-medium">审核意见</span>
+        <textarea aria-label="审核意见" className="textarea textarea-bordered w-full text-sm" disabled={busy} rows={3} value={comment} onChange={e => { setComment(e.target.value); drafts.set("comment", e.target.value) }} />
+      </label>}
       {returning && can.review && confirmed.length > 0 && (
         <div className="max-h-32 space-y-1 overflow-auto text-xs">
           <div className="text-base-content/50">退回时关联的已确认问题（未勾选时关联全部 {confirmed.length} 条）</div>
@@ -83,33 +99,36 @@ export default function ReviewDecisionPanel({ submission, issues = [], issuesRea
       )}
       {returning && can.review && <label className="form-control max-w-xs">
         <span className="label-text text-xs">整改截止日期</span>
-        <input type="date" className="input input-bordered input-sm" disabled={busy} value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+        <input type="date" className="input input-bordered input-sm" disabled={busy} value={deadline} onChange={e => { setDeadline(e.target.value); drafts.set("deadline", e.target.value) }} />
         <span className="mt-1 text-xs text-base-content/50">不填写时默认为退回后 7 天。</span>
       </label>}
-      <div className="flex flex-wrap gap-2">
-        {can.review && level !== "ORG" && (
-          <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!passReason} onClick={() => setPendingAction("pass")}>
-            通过
-          </button>
-        )}
+      {(can.review || can.file) && confirmed.some((issue) => issue.severity === "BLOCK") && <p className="text-xs text-warning">仍有已确认的关键问题，请核实处理情况后作出最终审核决定。{PASS_RULE_TEXT}</p>}
+      {(can.review || can.file || can.handover) && passReason && <p className="text-xs text-warning">{passReason}</p>}
+      {returning && can.review && returnReason && <p className="text-xs text-base-content/60">{returnReason}</p>}
+      <div className="flex flex-wrap justify-end gap-2 border-t border-base-300 pt-3">
         {can.review && !returning && (
-          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy} onClick={() => { setReturning(true); setError("") }}>退回整改</button>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy || awaitingPass} onClick={() => { setReturning(true); setError("") }}>退回整改</button>
         )}
         {can.review && returning && (
-          <button type="button" className="btn btn-outline btn-error btn-sm" disabled={busy || !!returnReason} onClick={() => wrap(() => onReturn({ level, decision: "return", comment: comment.trim(), issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id }))}>
+          <button type="button" className="btn btn-error btn-sm" disabled={busy || awaitingPass || !!returnReason} onClick={() => wrap(async () => {
+            const result = await onReturn({ level, decision: "return", comment, issue_ids: returnIds.length ? returnIds : confirmed.map((i) => i.id), deadline: deadline || undefined, report_id: submission.latest_report?.id })
+            if (result !== false) clearDecisionDraft()
+          })}>
             确认退回
           </button>
         )}
         {returning && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setReturning(false)}>取消退回</button>}
+        {can.review && level !== "ORG" && (
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy || awaitingPass || !!passReason} onClick={() => setPendingAction("pass")}>
+            通过
+          </button>
+        )}
         {can.file && (
           <button type="button" className="btn btn-primary btn-sm" disabled={busy || !!passReason} onClick={() => setPendingAction("file")}>
             备案归档
           </button>
         )}
       </div>
-      {(can.review || can.file) && confirmed.some((issue) => issue.severity === "BLOCK") && <p className="text-xs text-warning">仍有已确认的关键问题，请核实处理情况后作出最终审核决定。{PASS_RULE_TEXT}</p>}
-      {(can.review || can.file || can.handover) && passReason && <p className="text-xs text-warning">{passReason}</p>}
-      {returning && can.review && returnReason && <p className="text-xs text-base-content/60">{returnReason}</p>}
       {!can.review && !can.file && !can.handover && <p className="text-xs text-base-content/50">当前角色在此状态下没有审核操作。</p>}
       {error && <p role="alert" className="text-xs text-error">{error}</p>}
       <ConfirmDialog

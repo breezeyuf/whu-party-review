@@ -1,8 +1,9 @@
-import { useState } from "react"
-import { Navigate, useNavigate } from "react-router-dom"
+import { useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { ArrowRight, GraduationCap, ShieldCheck, ClipboardCheck } from "lucide-react"
 import { useAuth } from "../context/AuthContext"
 import { identityFor, loginDestination, roleKey, roleLabel } from "../utils/identity"
+import { resumeWorkflow } from "../utils/workflowRecovery"
 
 const icons = { student: GraduationCap, admin: ShieldCheck, reviewer: ClipboardCheck }
 
@@ -11,12 +12,18 @@ export default function ChooseIdentityPage() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState("")
   const [error, setError] = useState("")
-  if (!needsIdentitySelection && identityFor(user?.active_role)) return <Navigate to={loginDestination(user)} replace />
+  const redirected = useRef(false)
+  useEffect(() => {
+    if (!redirected.current && !needsIdentitySelection && identityFor(user?.active_role)) {
+      redirected.current = true
+      navigate(resumeWorkflow(user) || loginDestination(user), { replace: true })
+    }
+  }, [user, needsIdentitySelection, navigate])
   const choices = roles.filter((role) => identityFor(role))
   const choose = async (role) => {
     if (busy) return
     setBusy(roleKey(role)); setError("")
-    try { const me = await switchRole(role); navigate(loginDestination(me), { replace: true }) }
+    try { await switchRole(role) }
     catch (err) { setError(err.message || "无法进入此身份，请重试") }
     finally { setBusy("") }
   }

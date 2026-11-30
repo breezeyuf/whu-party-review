@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import * as authApi from "../api/auth"
 import { tokenStore } from "../api/client"
 import { identityFor, roleKey } from "../utils/identity"
+import { clearWorkflowDrafts } from "../utils/workflowDrafts"
+import { clearWorkflowRecovery, pendingWorkflowRecovery, rememberWorkflowIdentity } from "../utils/workflowRecovery"
 
 const AuthContext = createContext(null)
 
@@ -22,7 +24,9 @@ export function AuthProvider({ children }) {
     setUser(data)
     setNeedsIdentitySelection(needsSelection)
     // An empty role preserves the choice screen across a browser reload.
-    tokenStore.setRole(needsSelection ? "" : roleKey(data.active_role))
+    const selected = needsSelection ? "" : roleKey(data.active_role)
+    tokenStore.setRole(selected)
+    rememberWorkflowIdentity(data.id, selected)
     return needsSelection
   }, [])
 
@@ -41,12 +45,26 @@ export function AuthProvider({ children }) {
   }, [refresh])
 
   const login = useCallback(async (username, password) => {
-    // A previous account's role must never become the new account's identity.
+    // Claim a recovery only after the server has verified the new account.
+    const recovery = pendingWorkflowRecovery()
+    if (!recovery) clearWorkflowDrafts()
     tokenStore.clear()
     const data = await authApi.login(username, password)
     try {
-      const me = await refresh()
-      return { ...data, me, needsIdentitySelection: (me.roles || []).length > 1 }
+      let me = await authApi.me()
+      const sameAccount = recovery?.userId === String(me.id)
+      if (recovery && !sameAccount) {
+        clearWorkflowDrafts()
+        clearWorkflowRecovery()
+      }
+      const selected = sameAccount && !me.must_change_password && me.roles?.some(role => roleKey(role) === recovery.role)
+        ? recovery.role : ""
+      if (selected && selected !== roleKey(me.active_role)) {
+        tokenStore.setRole(selected)
+        me = await authApi.me()
+      }
+      const needsIdentitySelection = applyMe(me, selected)
+      return { ...data, me, needsIdentitySelection }
     } catch (error) {
       try { await authApi.logout() } catch { /* preserve the original identity error */ }
       tokenStore.clear()
@@ -54,10 +72,13 @@ export function AuthProvider({ children }) {
       setNeedsIdentitySelection(false)
       throw error
     }
-  }, [refresh])
+  }, [applyMe])
 
-  const logout = useCallback(async () => {
-    await authApi.logout()
+  const logout = useCallback(async ({ sessionInvalidated = false } = {}) => {
+    try { await authApi.logout() }
+    catch (error) { if (!sessionInvalidated) throw error }
+    clearWorkflowDrafts()
+    clearWorkflowRecovery({ forgetIdentity: true })
     tokenStore.clear()
     setUser(null)
     setNeedsIdentitySelection(false)

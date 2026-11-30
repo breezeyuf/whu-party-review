@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from "react"
+import { useId, useLayoutEffect, useRef, useState } from "react"
 import { Loading } from "./States"
 
 function useModalDialog(open) {
@@ -57,22 +57,37 @@ export function Modal({ open, title, onClose, children, footer, wide }) {
 }
 
 export function ConfirmDialog({ open, title = "确认操作", message, confirmText = "确认", danger, busy, onConfirm, onClose }) {
+  const lock = useRef(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  useLayoutEffect(() => { if (!open) setError("") }, [open])
+  const confirm = async () => {
+    if (busy || lock.current) return
+    lock.current = true
+    setPending(true)
+    setError("")
+    try { await onConfirm?.() }
+    catch (failure) { setError(failure?.message || "操作失败，请重试。") }
+    finally { lock.current = false; setPending(false) }
+  }
+  const close = () => { if (!lock.current) onClose?.() }
   return (
     <Modal
       open={open}
       title={title}
-      onClose={onClose}
+      onClose={close}
       footer={(
         <>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>取消</button>
-          <button type="button" className={`btn btn-sm ${danger ? "btn-error" : "btn-primary"}`} disabled={busy} onClick={onConfirm}>
-            {busy ? <span className="loading loading-spinner loading-xs" /> : null}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={close} disabled={pending}>取消</button>
+          <button type="button" className={`btn btn-sm ${danger ? "btn-error" : "btn-primary"}`} disabled={busy || pending} onClick={confirm}>
+            {busy || pending ? <span className="loading loading-spinner loading-xs" /> : null}
             {confirmText}
           </button>
         </>
       )}
     >
-      <p className="text-sm text-base-content/80">{message}</p>
+      <div className="text-sm text-base-content/80">{message}</div>
+      {error && <p role="alert" className="mt-2 text-sm text-error">{error}</p>}
     </Modal>
   )
 }

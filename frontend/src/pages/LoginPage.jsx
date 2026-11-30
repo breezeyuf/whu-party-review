@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { demoAccounts, authConfig } from "../api/auth"
 import { useAuth } from "../context/AuthContext"
 import { loginDestination, roleLabel } from "../utils/identity"
+import { pendingWorkflowRecovery, resumeWorkflow } from "../utils/workflowRecovery"
 import { whenIdle } from "../utils/lazyLoad"
 import { preloadShell } from "../components/layout/lazyShell"
 
@@ -64,9 +65,13 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [accounts, setAccounts] = useState([])
   const [mode, setMode] = useState(null)
+  const redirected = useRef(false)
+  const recovery = pendingWorkflowRecovery()
 
   useEffect(() => {
-    if (ready && user) navigate(loginDestination(user, needsIdentitySelection), { replace: true })
+    if (!ready || !user || redirected.current) return
+    redirected.current = true
+    navigate(resumeWorkflow(user, needsIdentitySelection) || loginDestination(user, needsIdentitySelection), { replace: true })
   }, [user, ready, needsIdentitySelection, navigate])
 
   useEffect(() => {
@@ -84,8 +89,7 @@ export default function LoginPage() {
     setBusy(true)
     setError("")
     try {
-      const data = await login(username.trim(), password)
-      navigate(loginDestination(data.me, data.needsIdentitySelection), { replace: true })
+      await login(username.trim(), password)
     } catch (err) {
       setError(err?.message || err?.response?.data?.message || "登录失败")
     } finally {
@@ -144,6 +148,7 @@ export default function LoginPage() {
             <a className="btn btn-primary w-full" href="/api/auth/sso/start" onClick={() => localStorage.removeItem("prw_role")}>学校统一身份认证</a>
           </div>}
           {!mode && <p role="status">{error || "正在加载登录方式…"}</p>}
+          {mode === "demo" && recovery && <p role="status" className="surface-card mb-3 p-3 text-sm">登录已过期。用原账号重新登录可返回办理页面。{recovery.writing ? "上次操作未完成，请核对保存状态后再提交。" : ""}</p>}
           {mode === "demo" && <form className="surface-card space-y-4 p-6" onSubmit={submit}>
             <label className="form-control">
               <span className="label-text mb-1 text-xs">工号 / 学号</span>

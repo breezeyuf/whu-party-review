@@ -6,6 +6,7 @@ export default function DataTable({
   rows,
   rowKey = "id",
   scrollLabel,
+  scrollHintClassName = "",
   loading,
   loadingLabel = "正在加载…",
   error,
@@ -18,6 +19,8 @@ export default function DataTable({
   selected,
   onToggle,
   onToggleAll,
+  selectionLabel,
+  selectAllLabel = "全选",
 }) {
   const keys = selected ? new Set(selected) : new Set()
   const allChecked = keys && rows?.length > 0 && rows.every((r) => keys.has(r[rowKey]))
@@ -32,13 +35,13 @@ export default function DataTable({
       aria-label={scrollLabel}
       tabIndex={scrollableRows ? 0 : undefined}
     >
-      {scrollableRows && <p className="sticky left-0 px-3 py-1 text-xs text-base-content/65 sm:hidden">左右滑动查看更多列</p>}
+      {scrollableRows && <p className={`sticky left-0 px-3 py-1 text-xs text-base-content/65 sm:hidden ${scrollHintClassName}`}>左右滑动查看更多列</p>}
       <table className="table table-compact table-zebra w-full">
         <thead>
           <tr>
             {onToggle && (
               <th className="w-8">
-                <input type="checkbox" className="checkbox checkbox-xs" checked={!!allChecked} onChange={(e) => onToggleAll?.(e.target.checked)} aria-label="全选" />
+                <input type="checkbox" className="checkbox checkbox-xs" checked={!!allChecked} onChange={(e) => onToggleAll?.(e.target.checked)} aria-label={selectAllLabel} />
               </th>
             )}
             {columns.map((col) => (
@@ -68,7 +71,7 @@ export default function DataTable({
                     className="checkbox checkbox-xs"
                     checked={keys.has(row[rowKey])}
                     onChange={(e) => onToggle(row[rowKey], e.target.checked)}
-                    aria-label="选择行"
+                    aria-label={selectionLabel?.(row) || "选择行"}
                   />
                 </td>
               )}

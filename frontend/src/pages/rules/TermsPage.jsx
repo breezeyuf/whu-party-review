@@ -6,8 +6,8 @@ import RuleFormModal from "../../components/rules/RuleFormModal"
 import { ConfirmDialog } from "../../components/common/Modal"
 import { usePagination } from "../../hooks/usePagination"
 import { useRequest } from "../../hooks/useRequest"
-import { exportRules, importRules, terms } from "../../api/rules"
-import { saveBlob } from "../../api/client"
+import { importRules, terms } from "../../api/rules"
+import RuleWorkbookActions from "../../components/rules/RuleWorkbookActions"
 import { useAuth } from "../../context/AuthContext"
 import { can } from "../../utils/permissions"
 import { useToast } from "../../context/ToastContext"
@@ -38,14 +38,14 @@ export default function TermsPage() {
     if (edit?.id) await terms.update(edit.id, body)
     else await terms.create(body)
     toast.success("已保存")
-    req.reload()
+    req.reload().catch(() => {})
   }
 
   const onImport = async (file, dry) => {
     try {
       const res = await importRules("terms", file, { mode: "upsert", dryRun: dry })
       setImportMsg(`${dry ? "预检" : "导入"}：${res.created || 0} 新增，${res.updated || 0} 更新，错误 ${(res.errors || []).length}`)
-      if (!dry) req.reload()
+      if (!dry) req.reload().catch(() => {})
       if ((res.errors || []).length) toast.error(res.errors[0].message)
     } catch (e) {
       const errs = e.data?.errors || []
@@ -58,7 +58,7 @@ export default function TermsPage() {
     <div>
       <PageHeader title="规范术语" extra={writable && (
         <>
-          <button type="button" className="btn btn-sm rule-action-export" onClick={async () => saveBlob(await exportRules("terms"))}>导出</button>
+          <RuleWorkbookActions kind="terms" onImport={onImport} preview />
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setEdit({ term_type: "VARIANT", severity: "WARN", is_active: true })}>新增</button>
         </>
       )}>
@@ -67,14 +67,6 @@ export default function TermsPage() {
       <FilterBar values={query} onChange={setQuery} fields={[{ key: "q", label: "检索标准表述" }]} />
       {writable && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <label className="btn btn-sm rule-action-import font-normal">
-            预检导入
-            <input type="file" accept=".xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0], true)} />
-          </label>
-          <label className="btn btn-sm rule-action-import font-normal">
-            正式导入
-            <input type="file" accept=".xlsx" className="hidden" onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0], false)} />
-          </label>
           {importMsg && <span>{importMsg}</span>}
         </div>
       )}
@@ -107,7 +99,7 @@ export default function TermsPage() {
         { key: "note", label: "说明", wide: true },
         { key: "is_active", label: "启用", type: "checkbox" },
       ]} initial={edit || {}} onClose={() => setEdit(null)} onSubmit={save} />
-      <ConfirmDialog open={!!removeId} danger title="删除术语" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await terms.remove(removeId); setRemoveId(null); req.reload() }} />
+      <ConfirmDialog open={!!removeId} danger title="删除术语" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await terms.remove(removeId); setRemoveId(null); req.reload().catch(() => {}) }} />
     </div>
   )
 }

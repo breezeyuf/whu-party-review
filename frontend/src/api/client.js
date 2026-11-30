@@ -1,5 +1,6 @@
 import { reviewMessage } from "../utils/reviewTerms.js"
 import axios from "axios"
+import { rememberExpiredWorkflow } from "../utils/workflowRecovery.js"
 
 const ACCESS = "prw_access"
 const REFRESH = "prw_refresh"
@@ -57,9 +58,12 @@ api.interceptors.response.use(
     const payload = res?.data
     const reqUrl = String(original.url || "")
     if (res?.status === 401) {
+      // The password endpoint uses 401 for both a rejected current password and an expired session.
+      if (reqUrl === "/auth/password" && payload?.message === "原密码不正确") return Promise.reject(toError(payload, 401))
       tokenStore.clear()
       if (!reqUrl.startsWith("/auth/") && !location.pathname.startsWith("/login") && !redirecting) {
         redirecting = true
+        rememberExpiredWorkflow(location, original.method)
         location.assign("/login")
       }
       return Promise.reject(toError(payload, 401))

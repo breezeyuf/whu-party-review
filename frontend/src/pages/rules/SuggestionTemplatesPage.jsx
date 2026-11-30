@@ -25,7 +25,7 @@ export default function SuggestionTemplatesPage() {
     if (edit?.id) await suggestionTemplates.update(edit.id, body)
     else await suggestionTemplates.create(body)
     toast.success("已保存")
-    req.reload()
+    req.reload().catch(() => {})
   }
 
   return (
@@ -63,7 +63,7 @@ export default function SuggestionTemplatesPage() {
         { key: "example_text", label: "示例写法", type: "textarea", wide: true },
         { key: "is_active", label: "启用", type: "checkbox" },
       ]} initial={edit || {}} onClose={() => setEdit(null)} onSubmit={save} />
-      <ConfirmDialog open={!!removeId} danger title="删除模板" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await suggestionTemplates.remove(removeId); setRemoveId(null); req.reload() }} />
+      <ConfirmDialog open={!!removeId} danger title="删除模板" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await suggestionTemplates.remove(removeId); setRemoveId(null); req.reload().catch(() => {}) }} />
     </div>
   )
 }

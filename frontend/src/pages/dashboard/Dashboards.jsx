@@ -11,13 +11,14 @@ import { completeness } from "../../api/reports"
 import { checklistProgress } from "../../utils/archiveWorkflow"
 import { nextStudentAction } from "../../utils/workbench"
 import { menusFor } from "../../utils/permissions"
+import ArchivePending from "../../components/student/ArchivePending"
 
-export function StudentDashboard({ data }) {
+export function StudentDashboard({ data, onRefresh, refreshing }) {
   const sub = data.submission || {}
   const checklist = useRequest(() => completeness(sub.id, { live: true }), [sub.id], { immediate: !!sub.id })
   const progress = checklistProgress(checklist.data)
   const next = nextStudentAction(sub, progress)
-  if (!data.archive_id) return <div className="surface-card p-6 text-sm">暂无发展档案，请联系所属支部为你建立档案。</div>
+  if (!data.archive_id) return <ArchivePending onRefresh={onRefresh} refreshing={refreshing} />
   const steps = [
     { title: "准备材料", hint: "按本阶段清单上传", to: "/my/materials" },
     { title: sub.status === "RETURNED" ? "整改与重新提交" : "自查与提交", hint: sub.status === "RETURNED" ? "按退回意见补充材料与说明" : "核对问题后提交审核", to: sub.status === "RETURNED" ? "/my/rectification" : sub.id ? `/my/self-check/${sub.id}` : "/my/materials" },
@@ -96,7 +97,7 @@ export function DashboardBody() {
   if (loading && !data) return <Loading />
   if (error) return <ErrorState error={error} onRetry={() => reload().catch(() => {})} />
   if (!data) return null
-  if (data.role === "STUDENT") return <StudentDashboard data={data} />
+  if (data.role === "STUDENT") return <StudentDashboard data={data} onRefresh={() => reload().catch(() => {})} refreshing={loading} />
   if (data.role === "SYS_ADMIN" || data.role === "ORG_ADMIN") return <AdminDashboard data={data} />
   return <ReviewerDashboard data={data} />
 }

@@ -136,7 +136,8 @@ export default function MaterialViewer({ materialId, versionId, page, onPage, pa
               return (
                 <div
                   key={h.id ?? `${x1}-${y1}`}
-                  className={`absolute border-2 ${active ? "border-error bg-error/20" : "border-warning bg-warning/15"}`}
+                  className={`material-location absolute border-2 ${active ? "border-error bg-error/20" : "border-warning bg-warning/15"}`}
+                  data-active={Boolean(active)}
                   style={style}
                   title={h.title || ""}
                   aria-label={h.title || "问题位置"}

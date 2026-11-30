@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { Link } from "react-router-dom"
 import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
+import FilePickerButton from "../../components/common/FilePickerButton"
 import DataTable, { Pager } from "../../components/common/DataTable"
 import { Modal, ConfirmDialog } from "../../components/common/Modal"
 import { usePagination } from "../../hooks/usePagination"
@@ -14,6 +16,7 @@ import { useMeta } from "../../context/MetaContext"
 import { useToast } from "../../context/ToastContext"
 import { useAuth } from "../../context/AuthContext"
 import RoleGrantsEditor from "../../components/admin/RoleGrantsEditor"
+import { availableBranches } from "../../utils/archiveWorkflow"
 import { normalizeGrants, manageableOrgs } from "../../utils/adminWorkflow"
 
 const ROLES = ["STUDENT", "BRANCH_REVIEWER", "CROSS_REVIEWER", "COLLEGE_REVIEWER", "ORG_ADMIN", "SYS_ADMIN"]
@@ -21,6 +24,18 @@ const ORG_TYPE_NAMES = { SCHOOL: "学校", COLLEGE: "学院", BRANCH: "党支部
 const formatImportError = (error) => {
   const location = [error.sheet, error.row ? `第 ${error.row} 行` : "", error.column].filter(Boolean).join(" ")
   return `${location ? `${location}：` : ""}${error.message || "未提供错误详情"}`
+}
+
+function downloadImportErrors({ source, errors }) {
+  const quoteCell = value => {
+    const text = String(value ?? "")
+    const safe = /^[\s]*[=+@-]/.test(text) ? `'${text}` : text
+    return `"${safe.replaceAll('"', '""')}"`
+  }
+  const rows = [["源文件", "工作表", "Excel 行号", "字段", "错误原因"],
+    ...errors.map(error => [source, error.sheet, error.row, error.column, error.message])]
+  const csv = rows.map(row => row.map(quoteCell).join(",")).join("\r\n")
+  saveBlob({ blob: new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }), filename: "用户导入错误明细.csv" })
 }
 
 export default function UsersPage() {
@@ -32,6 +47,7 @@ export default function UsersPage() {
   const req = useRequest(() => listUsers(query), [JSON.stringify(query)])
   const batches = useRequest(() => listBatches({ page_size: 200 }), [])
   const orgs = useRequest(() => listOrgs({ flat: true }), [])
+  const archiveBranches = availableBranches(orgs.data || [], activeRole)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState("")
@@ -61,8 +77,11 @@ export default function UsersPage() {
   const [secret, setSecret] = useState("")
   const [importOpen, setImportOpen] = useState(false)
   const [importResult, setImportResult] = useState(null)
+  const [checkedUpload, setCheckedUpload] = useState(null)
+  const importLock = useRef(false)
+  const [passwordFiles, setPasswordFiles] = useState([])
   const [importing, setImporting] = useState(false)
-  const [downloadingPasswords, setDownloadingPasswords] = useState(false)
+  const [downloadingPasswords, setDownloadingPasswords] = useState(null)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [pendingImportFile, setPendingImportFile] = useState(null)
   const [batchId, setBatchId] = useState("")
@@ -164,8 +183,7 @@ export default function UsersPage() {
     }
   }
 
-  const copyFilePassword = async () => {
-    const password = importResult?.initial_passwords_file?.password
+  const copyFilePassword = async (password) => {
     if (!password) return
     try {
       await navigator.clipboard.writeText(password)
@@ -175,20 +193,18 @@ export default function UsersPage() {
     }
   }
 
-  const downloadPasswords = async () => {
-    const file = importResult?.initial_passwords_file
-    if (!file || file.downloaded || downloadingPasswords) return
-    setDownloadingPasswords(true)
+  const downloadPasswords = async (file) => {
+    if (file.downloaded || downloadingPasswords) return
+    setDownloadingPasswords(file.id)
     try {
       const result = await downloadImportPasswords(file.id)
       saveBlob(result)
-      setImportResult((current) => current?.initial_passwords_file?.id === file.id
-        ? { ...current, initial_passwords_file: { ...file, downloaded: true } } : current)
+      setPasswordFiles(files => files.map(current => current.id === file.id ? { ...current, downloaded: true } : current))
       toast.success("密码文件已下载，请使用显示的口令打开")
     } catch (e) {
       toast.error(e.message || "密码文件下载失败")
     } finally {
-      setDownloadingPasswords(false)
+      setDownloadingPasswords(null)
     }
   }
 
@@ -203,28 +219,36 @@ export default function UsersPage() {
   }
 
   const doImport = async (file, dryRun) => {
-    if (importing || downloadingPasswords) return
+    if (importLock.current || downloadingPasswords) return
+    setCheckedUpload(null)
     const fileProblem = !file.name.toLowerCase().endsWith(".xlsx")
       ? "请选择 .xlsx 格式的 Excel 文件"
       : file.size > 10 * 1024 * 1024
         ? "文件超过 10 MB，请压缩或拆分后再导入"
         : ""
     if (fileProblem) {
-      setImportResult({ total: 0, valid: 0, created_users: 0, created_archives: 0, errors: [{ message: fileProblem }], dryRun, failed: true })
+      setImportResult({ total: 0, valid: 0, created_users: 0, created_archives: 0, errors: [{ message: fileProblem }], source: file.name, dryRun, failed: true, noWrites: true })
       return
     }
+    importLock.current = true
     setImporting(true)
     setImportResult(null)
     try {
       const res = await importUsers(file, { dryRun, batchId: batchId || undefined })
-      setImportResult({ ...res, dryRun, failed: false })
-      if (!dryRun) req.reload().catch(() => {})
+      setImportResult({ ...res, source: file.name, dryRun, failed: false })
+      if (dryRun && res.valid > 0 && !res.errors?.length) setCheckedUpload({ file, batchId })
+      if (!dryRun) {
+        const receipt = res.initial_passwords_file
+        if (receipt) setPasswordFiles(files => [{ ...receipt, source: file.name }, ...files.filter(previous => previous.id !== receipt.id)])
+        req.reload().catch(() => {})
+      }
     } catch (e) {
       // 导入失败（含整体回滚）时展示错误明细
       const errs = e.data?.errors || [{ message: e.message || "导入失败" }]
-      setImportResult({ total: 0, valid: 0, created_users: 0, created_archives: 0, errors: errs, dryRun, failed: true })
+      setImportResult({ source: file.name, errors: errs, dryRun, failed: true, noWrites: e.status === 422 || e.status === 413 })
       toast.error(e.message || "导入失败")
     } finally {
+      importLock.current = false
       setImporting(false)
     }
   }
@@ -278,7 +302,7 @@ export default function UsersPage() {
           </button>
         </div>
       )}
-      {!importOpen && importResult && <p className="mb-3 text-sm" role="status">导入结果已保留。<button type="button" className="link ml-2" onClick={() => setImportOpen(true)}>查看导入结果</button></p>}
+      {!importOpen && (importResult || passwordFiles.length > 0) && <p className="mb-3 text-sm" role="status">导入结果已保留。<button type="button" className="link ml-2" onClick={() => setImportOpen(true)}>查看导入结果</button></p>}
       <section id="user-import-panel" hidden={!importOpen} aria-label="用户批量导入" className="surface-card mb-4 p-3 text-sm">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <span className="text-xs text-base-content/60">Excel 导入</span>
@@ -286,8 +310,8 @@ export default function UsersPage() {
             <option value="">未指定批次</option>
             {(batches.data?.items || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <label className={`btn btn-outline btn-xs ${importing ? "pointer-events-none opacity-50" : ""}`} aria-disabled={importing}>{importing ? "处理中…" : "预校验"}<input type="file" accept=".xlsx" className="hidden" disabled={importing} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) doImport(file, true) }} /></label>
-          <label className={`btn btn-primary btn-xs ${importing ? "pointer-events-none opacity-50" : ""}`} aria-disabled={importing}>{importing ? "处理中…" : "正式导入"}<input type="file" accept=".xlsx" className="hidden" disabled={importing} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) setPendingImportFile(file) }} /></label>
+          <FilePickerButton accept=".xlsx" className="btn btn-outline btn-xs" disabled={importing || !!downloadingPasswords} onFile={file => doImport(file, true)}>预校验</FilePickerButton>
+          <FilePickerButton accept=".xlsx" className="btn btn-primary btn-xs" disabled={importing || !!downloadingPasswords} onFile={setPendingImportFile}>正式导入</FilePickerButton>
           {importing && <span className="flex items-center gap-2 text-xs text-base-content/60" role="status"><span className="loading loading-spinner loading-xs" />正在上传并校验文件，请勿关闭页面</span>}
         </div>
         {importResult && (
@@ -298,28 +322,40 @@ export default function UsersPage() {
                 : importResult.dryRun
                   ? ((importResult.errors || []).length ? "预校验完成，发现问题（未写入数据）" : "预校验通过（未写入数据）")
                   : "正式导入完成"}</span>
-              <button type="button" className="btn btn-ghost btn-xs" disabled={downloadingPasswords} onClick={() => setImportResult(null)}>清除结果</button>
+              <button type="button" className="btn btn-ghost btn-xs" disabled={downloadingPasswords} onClick={() => { setImportResult(null); setCheckedUpload(null) }}>清除结果</button>
             </div>
-            <div>共 {importResult.total} 行，有效 {importResult.valid}，新建用户 {importResult.created_users ?? 0}，档案 {importResult.created_archives ?? 0}</div>
-            {!importResult.dryRun && !importResult.failed && importResult.initial_passwords_file && (
-              <div className="alert alert-warning mt-3 block text-xs">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">新账号密码已生成加密 Excel，可在 24 小时内下载一次。</span>
-                  <button type="button" className="btn btn-outline btn-xs" onClick={downloadPasswords} disabled={downloadingPasswords || importResult.initial_passwords_file.downloaded}>
-                    {importResult.initial_passwords_file.downloaded ? "已下载" : downloadingPasswords ? "正在下载…" : "下载密码文件"}
-                  </button>
-                </div>
-                <p>文件打开口令（仅本次显示）：<span className="mono select-all">{importResult.initial_passwords_file.password}</span>
-                  <button type="button" className="btn btn-ghost btn-xs" onClick={copyFilePassword}>复制口令</button></p>
-              </div>
-            )}
+            {importResult.source && <p className="[overflow-wrap:anywhere]">源文件 · {importResult.source}</p>}
+            {importResult.total != null && <p>共 {importResult.total} 行，有效 {importResult.valid}，新建用户 {importResult.created_users ?? 0}，档案 {importResult.created_archives ?? 0}</p>}
+            {importResult.failed && !importResult.dryRun && <p>{importResult.noWrites ? "本次未写入任何记录。" : "请先核对已有记录和导入结果，再决定是否重新导入。"}</p>}
+            {!importResult.failed && !importResult.dryRun && !importResult.created_users && !importResult.created_archives && <p>本次没有新增记录。</p>}
+            {checkedUpload?.batchId === batchId && <button type="button" className="btn btn-primary btn-xs mt-2" disabled={importing || !!downloadingPasswords} onClick={() => setPendingImportFile(checkedUpload.file)}>导入这份已校验文件</button>}
             {(importResult.errors || []).length > 0 && (
-              <div className="mt-2 text-error">发现 {importResult.errors.length} 个问题，最多显示 20 条：<ul className="mt-1 max-h-32 overflow-auto">
-                {importResult.errors.slice(0, 20).map((er, i) => <li key={i}>{formatImportError(er)}</li>)}
-              </ul></div>
+              <div className="mt-2 space-y-2">
+                <p>整批校验通过才会写入。按工作表和 Excel 行号修正问题，可将已确认正确的行另存为文件再预校验。</p>
+                <div className="flex flex-wrap items-center gap-2"><span className="text-error">发现 {importResult.errors.length} 个问题，页面显示前 20 条。</span>
+                  <button type="button" className="btn btn-outline btn-xs" onClick={() => downloadImportErrors(importResult)}>下载完整错误明细</button>
+                </div>
+                <ul className="max-h-32 overflow-auto text-error">
+                  {importResult.errors.slice(0, 20).map((er, i) => <li key={i}>{formatImportError(er)}</li>)}
+                </ul>
+              </div>
             )}
           </div>
         )}
+        {passwordFiles.length > 0 && <section className="mt-3 space-y-2" aria-label="导入密码文件">
+          <p className="text-xs text-base-content/65">请在离开此页前下载密码文件并保存打开口令。文件可在 24 小时内下载一次。</p>
+          {passwordFiles.map(file => <div key={file.id} className="alert alert-warning block text-xs">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium break-all">{file.source} · 加密密码文件</span>
+              <button type="button" className="btn btn-outline btn-xs" onClick={() => downloadPasswords(file)} disabled={!!downloadingPasswords || file.downloaded}>
+                {file.downloaded ? "已下载" : downloadingPasswords === file.id ? "正在下载…" : "下载密码文件"}
+              </button>
+            </div>
+            <p>文件打开口令：<span className="mono select-all">{file.password}</span>
+              <button type="button" className="btn btn-ghost btn-xs" onClick={() => copyFilePassword(file.password)}>复制口令</button>
+            </p>
+          </div>)}
+        </section>}
       </section>
       <div className="surface-card p-2">
         <DataTable scrollLabel="用户列表" loading={req.loading} error={req.error} onRetry={req.reload} rows={req.data?.items || []} empty={query.q || query.role || query.org_id || query.is_active ? "没有符合条件的用户" : "暂无用户"} columns={[
@@ -332,13 +368,15 @@ export default function UsersPage() {
               ? <span className="badge badge-warning badge-outline badge-sm inline-flex shrink-0 whitespace-nowrap" title={`锁定至 ${fmtDateTime(r.locked_until)}`}>登录锁定</span>
               : <span className="badge badge-success badge-outline badge-sm inline-flex shrink-0 whitespace-nowrap">正常</span> },
           { key: "login", title: "最近登录", className: "whitespace-nowrap", render: (r) => <span className="text-xs">{fmtDateTime(r.last_login_at)}</span> },
-          { key: "op", title: "操作", className: "whitespace-nowrap", render: (r) => (
-            <>
+          { key: "op", title: "操作", className: "whitespace-nowrap", render: (r) => {
+            const branchIds = (r.roles || []).filter(grant => grant.role === "STUDENT" && archiveBranches.some(branch => branch.id === grant.org_id)).map(grant => grant.org_id)
+            return <>
+              {r.is_active !== false && branchIds.length > 0 && <Link className="btn btn-ghost btn-xs" to="/archives" state={{ studentAccount: { id: r.id, username: r.username, name: r.real_name, gender: r.gender, branchIds } }}>为此账号建档</Link>}
               <button type="button" className="btn btn-ghost btn-xs" onClick={() => { setFormError(""); setFieldErrors({}); const grants = (r.roles || []).map((x) => ({ role: x.role, org_id: x.org_id ?? r.org_id })); setEdit({ ...r, grants, original_grants: grants, is_active: r.is_active !== false, original_is_active: r.is_active !== false }) }}>编辑</button>
               {Number(r.id) !== Number(user?.id) && <button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => { setDeleteError(""); setDeleteTarget(r) }}>删除</button>}
               {!isSso && <button type="button" className="btn btn-ghost btn-xs" onClick={() => { setSecret(""); setResetTarget(r) }}>重置密码</button>}
             </>
-          ) },
+          } },
         ]} />
         {!req.error && <Pager
           page={req.data?.page ?? query.page}

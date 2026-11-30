@@ -352,14 +352,16 @@ def filing(sid: int, body: dict | None = None, request: Request = None, db: Sess
 @router.get("/submissions/{sid}/review-records")
 def records(sid: int, request: Request, db: Session = Depends(get_db), actor: Actor = Depends(get_current_user)):
     s = ensure_submission_access(db, actor, sid, request)
-    rows = db.query(ReviewRecord).filter(ReviewRecord.submission_id == sid).order_by(ReviewRecord.created_at).all()
+    rows = (db.query(ReviewRecord, AiReport.report_no)
+            .outerjoin(AiReport, AiReport.id == ReviewRecord.report_id)
+            .filter(ReviewRecord.submission_id == sid)
+            .order_by(ReviewRecord.created_at, ReviewRecord.id).all())
     out = []
-    for r in rows:
-        report = db.query(AiReport).filter(AiReport.id == r.report_id).first() if r.report_id else None
+    for r, report_no in rows:
         out.append({
             "id": r.id, "level": r.level, "action": r.action, "from_status": r.from_status, "to_status": r.to_status,
             "reviewer_name": r.reviewer_name, "reviewer_role": r.reviewer_role, "comment": r.comment,
-            "report_id": r.report_id, "report_no": report.report_no if report else None,
+            "report_id": r.report_id, "report_no": report_no,
             "issue_ids": r.issue_ids, "round_no": r.round_no, "is_batch": r.is_batch,
             "created_at": r.created_at.isoformat() if r.created_at else None,
         })

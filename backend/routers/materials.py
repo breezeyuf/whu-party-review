@@ -79,14 +79,17 @@ async def upload_material(
     arch = ensure_archive_access(db, actor, aid, request)
     if actor.role not in ("STUDENT", "BRANCH_REVIEWER"):
         raise forbidden("仅学生本人或本支部可上传材料")
-    sub = db.query(Submission).filter(Submission.archive_id == aid, Submission.stage_code == (int(stage_code) if stage_code else arch.current_stage)).first()
+    target_stage = _stage_param(stage_code) or arch.current_stage
+    if actor.role == "STUDENT" and target_stage != arch.current_stage:
+        raise conflict("只能上传到当前培养阶段，请刷新材料清单")
+    sub = db.query(Submission).filter(Submission.archive_id == aid, Submission.stage_code == target_stage).first()
     if not sub:
         raise not_found("提交包不存在")
     if sub.status not in ("DRAFT", "RETURNED") and actor.role == "STUDENT":
         raise conflict("提交包审核中，不可上传")
     data = await read_material_upload(db, file)
     mt = int(material_type_id) if material_type_id else None
-    mat, ver, job = create_material_with_file(db, arch, sub, actor, file.filename or "file", data, mt, title, int(stage_code) if stage_code else None)
+    mat, ver, job = create_material_with_file(db, arch, sub, actor, file.filename or "file", data, mt, title, target_stage)
     log(db, actor, "UPLOAD", "material", mat.id, {"filename": file.filename})
     return ok({"material": _material_dict(db, mat), "version": _ver_brief(db, ver, True), "parse_job_id": job.id})
 
