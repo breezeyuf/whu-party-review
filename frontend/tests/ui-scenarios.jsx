@@ -267,12 +267,12 @@ export async function runUiScenarios() {
   await test("AI成效零样本不呈现准确率，核验数据出现后展示真实比例", async () => {
     await mount(<AiQualityPage />, { roleCode: "SYS_ADMIN", handler: c => c.url === "/stats/ai-quality" ? { reviewed: 0, confirm_rate: 0, false_positive_rate: 0 } : undefined })
     assert.match(text(), /暂无人工核验样本/)
-    const metrics = document.querySelector(".stats")
+    const metrics = document.querySelector('[aria-label="审核成效概览"]')
     assert.doesNotMatch(metrics.textContent, /0%/)
     assert.equal([...document.querySelectorAll("details")].find(d => d.querySelector("summary")?.textContent === "详细分类与规则分析").open, false)
     await mount(<AiQualityPage />, { roleCode: "SYS_ADMIN", handler: c => c.url === "/stats/ai-quality" ? { reviewed: 10, confirm_rate: 0.8, false_positive_rate: 0.2 } : undefined })
-    assert.match(document.querySelector(".stats").textContent, /80%/)
-    assert.match(document.querySelector(".stats").textContent, /20%/)
+    assert.match(document.querySelector('[aria-label="审核成效概览"]').textContent, /80%/)
+    assert.match(document.querySelector('[aria-label="审核成效概览"]').textContent, /20%/)
   })
 
   await test("两类管理员首页去掉辅助工具和规则维护块，菜单功能仍保留", async () => {
@@ -429,6 +429,23 @@ export async function runUiScenarios() {
     assert.equal(requests.filter((c) => c.url === "/audit-logs").at(-1).params.user_id, "18")
     await click(button("清除操作人"))
     assert.equal(requests.filter((c) => c.url === "/audit-logs").at(-1).params.user_id, undefined)
+  })
+
+  await test("可以按导入密码审计类型和未收录编码筛选", async () => {
+    await mount(<AuditLogsPage />, { path: "/admin/audit-logs", roleCode: "SYS_ADMIN", handler: (c) => {
+      if (c.url === "/audit-logs") return { items: [], total: 0 }
+    } })
+    const select = label => [...document.querySelectorAll("label")].find(item => item.querySelector("span")?.textContent === label)?.querySelector("select")
+    await input(select("动作"), "IMPORT_PASSWORDS_DOWNLOAD")
+    await input(select("对象类型"), "import_password_file")
+    const latest = () => requests.filter(request => request.url === "/audit-logs").at(-1).params
+    assert.equal(latest().action, "IMPORT_PASSWORDS_DOWNLOAD")
+    assert.equal(latest().object_type, "import_password_file")
+    await input(document.querySelector('[placeholder="输入日志中的动作编码"]'), " FUTURE_ACTION ")
+    assert.equal(latest().action, "FUTURE_ACTION")
+    await click(button("重置"))
+    assert.equal(latest().action, undefined)
+    assert.equal(latest().object_type, undefined)
   })
 
   await test("消息悬停仅展示，全部已读成功刷新红点且Esc可关闭", async () => {
@@ -952,23 +969,31 @@ export async function runUiScenarios() {
     assert.match(text(), /数据导出 · 运行中/)
   })
 
-  await test("通知补全去重提交包编号并在成功后清空旧表单", async () => {
+  await test("通知可按学生搜索，勾选与手填提交去重并在发送成功后清空", async () => {
     await mount(<NoticesPage />, {
       path: "/notices",
       roleCode: "ORG_ADMIN",
       handler: (config) => {
         if (config.url === "/notices") return { items: [], total: 0, page: 1, page_size: 20 }
+        if (config.url === "/submissions") return { items: [{ id: 10, student_name: "测试学生", student_no: "00010", stage_name: "申请入党" }], total: 1 }
         if (config.url === "/submissions/completion-notices") return { created: [{ id: 1 }, { id: 2 }], skipped: [] }
         return undefined
       },
     })
     await click(button("批量补全提示"))
-    await input(document.querySelector(".modal input"), "10, 10, 11")
+    await input(document.querySelector(".modal form input"), "00010")
+    await click(button("查找学生"))
+    assert.equal(requests.find((request) => request.url === "/submissions").params.q, "00010")
+    await click(document.querySelector('.modal input[type="checkbox"]'))
+    assert.match(text(), /已选 1 份提交/)
+    await click(document.querySelector(".modal details summary"))
+    await input(document.querySelector(".modal details input"), "10, 11")
     await click(button("生成并推送"))
     const body = JSON.parse(requests.find((request) => request.url === "/submissions/completion-notices").data)
     assert.deepEqual(body.submission_ids, [10, 11])
     await click(button("批量补全提示"))
-    assert.equal(document.querySelector(".modal input").value, "")
+    assert.equal(document.querySelector(".modal details input").value, "")
+    assert.match(text(), /已选 0 份提交/)
   })
 
   await test("通知列表校验提交包 ID，非法输入不发送查询", async () => {
@@ -1139,6 +1164,30 @@ export async function runUiScenarios() {
       assert.equal(JSON.parse(requests.filter(r => r.url === "/issues/7/response").at(-1).data).response_text, draft)
     })
   }
+
+  await test("整改页从通知进入后，保存回复刷新时不会抢回焦点", async () => {
+    const notice = { id: 11, title: "演示整改通知", submission_id: 101, round_no: baseSubmission.round_no || 1, notice_type: "RECTIFICATION", content: {} }
+    const issue = { id: 7, category: "CONTENT", title: "演示整改问题", severity: "WARN", review_status: "CONFIRMED" }
+    const reply = "这是一份已经核对并保存的整改说明"
+    let saved = false
+    await mount(<RectificationPage />, { path: "/my/rectification?notice=11", handler: c => {
+      if (c.url === "/submissions/101") return { ...baseSubmission, status: "RETURNED", round_no: notice.round_no }
+      if (c.url === "/notices/11") return notice
+      if (c.url === "/notices") return { items: [notice] }
+      if (c.url === "/submissions/101/issues") return { items: [{ ...issue, ...(saved ? { response_type: "EXPLAINED", response_text: reply } : {}) }] }
+      if (c.url === "/issues/7/response") { saved = true; return {} }
+    } })
+    const region = document.querySelector('[aria-label="通知详情"]')
+    assert.ok(document.activeElement === region, "首次打开应定位通知详情")
+    let refocused = 0
+    region.addEventListener("focus", () => { refocused += 1 })
+    const draft = document.querySelector('[aria-label="整改说明"]')
+    draft.focus()
+    await input(draft, reply)
+    await click(button("保存情况说明"))
+    assert.ok(saved)
+    assert.equal(refocused, 0)
+  })
 
   await test("组织管理包含停用组织，管理按钮遵守实际角色权限", async () => {
     const tree = [{ id: 1, name: "学校", org_type: "SCHOOL", is_active: true, children: [{ id: 2, name: "停用学院", org_type: "COLLEGE", is_active: false, children: [] }] }]

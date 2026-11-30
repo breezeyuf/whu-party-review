@@ -13,6 +13,7 @@ import { lazyWithRetry } from "./utils/lazyLoad"
 const LoginPage = lazyWithRetry(() => import("./pages/LoginPage"))
 const ChooseIdentityPage = lazyWithRetry(() => import("./pages/ChooseIdentityPage"))
 const ChangePasswordPage = lazyWithRetry(() => import("./pages/ChangePasswordPage"))
+const SignOutPage = lazyWithRetry(() => import("./pages/SignOutPage"))
 // 外壳内的页面经外壳块里的导入清单加载，见 components/layout/shellModule.js
 const DashboardPage = shellPage("DashboardPage")
 const MessagesPage = shellPage("MessagesPage")
@@ -194,6 +195,7 @@ export const appRoutes = [{
       element: <RequireAuth />,
       children: [
         { path: "/change-password", element: <Gate><ChangePasswordPage /></Gate> },
+        { path: "/sign-out", element: <Gate><SignOutPage /></Gate> },
         { path: "/choose-identity", element: <Gate><ChooseIdentityPage /></Gate> },
         {
           element: <RequireIdentity />,
