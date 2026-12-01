@@ -231,7 +231,23 @@ def _apply_fail(db, job: Job, err: str) -> None:
         job.status = "FAILED"
         job.finished_at = now()
         _notify_done(db, job)
+    _sync_failed_ai_attempt(db, job)
     db.flush()
+
+
+def _sync_failed_ai_attempt(db, job: Job) -> None:
+    if job.job_type != "AI_CHECK":
+        return
+    sid = (job.params or {}).get("submission_id") or job.target_id
+    if sid is None:
+        return
+    # Keep the reference check in the UPDATE so recovery never replaces the
+    # status of a newer job, even if another transaction switched the pointer.
+    db.query(Submission).filter(
+        Submission.id == sid,
+        Submission.ai_job_id == job.id,
+        Submission.ai_status.in_(("QUEUED", "RUNNING")),
+    ).update({Submission.ai_status: job.status}, synchronize_session="fetch")
 
 
 def _ok(db, job: Job, result=None, status="SUCCEEDED") -> None:
@@ -283,6 +299,7 @@ def _run(db, job: Job) -> None:
             use_llm = (job.params or {}).get("use_llm", True)
             sub = validate_ai_job(db, job)
             sub.ai_status = "RUNNING"
+            sub.ai_job_id = job.id
             report = run_check(db, int(sid), trig, job.created_by, job.id, use_llm=use_llm)
             _ok(db, job, {"report_id": report.id, "report_no": report.report_no})
             if job.parent_id:
@@ -298,6 +315,7 @@ def _run(db, job: Job) -> None:
                     sub = lock_submission(db, sid)
                     job_actor(db, job, sub)
                     require_no_other_job(db, sub, job)
+                children = []
                 for sid in ids:
                     child = Job(
                         job_type="AI_CHECK", status="QUEUED", parent_id=job.id,
@@ -306,9 +324,13 @@ def _run(db, job: Job) -> None:
                         created_by=job.created_by, created_at=now(),
                     )
                     db.add(child)
-                    sub = db.query(Submission).filter(Submission.id == sid).first()
+                    children.append(child)
+                db.flush()
+                for child in children:
+                    sub = db.get(Submission, child.target_id)
                     if sub:
                         sub.ai_status = "QUEUED"
+                        sub.ai_job_id = child.id
                 db.flush()
                 job.stage_text = "已拆分子任务"
                 job.status = "RUNNING"
@@ -328,15 +350,11 @@ def _run(db, job: Job) -> None:
         else:
             _fail(db, job, f"未知任务类型 {job.job_type}", attempt=attempt)
     except AiJobRejected as exc:
-        # Keep evidence intact, but do not leave the current task's UI stuck queued.
-        if job_type == "AI_CHECK":
-            stopped_sub = db.get(Submission, (job.params or {}).get("submission_id") or job.target_id)
-            if stopped_sub and stopped_sub.ai_job_id == job.id and stopped_sub.ai_status in ("QUEUED", "RUNNING"):
-                stopped_sub.ai_status = "FAILED"
         job.status = "FAILED"
         job.error = exc.biz_message
         job.stage_text = "检查已停止：权限或状态已变化"
         job.finished_at = now()
+        _sync_failed_ai_attempt(db, job)
         db.flush()
         _notify_done(db, job)
         if parent_id:

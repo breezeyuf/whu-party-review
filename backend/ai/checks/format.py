@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from ai.types import IssueDraft, loc
 from ai.evidence import effective_text, effective_fields, char_count
+from ai.extract import application_date_evidence
 from models import CheckRule, ParseResult
 from ai.layout import _measurement
 
@@ -72,6 +73,14 @@ def _check_one(rule: CheckRule, m, ver, pr: ParseResult | None, t) -> list[Issue
         visual = pr.visual_marks or visual
         features = pr.format_features or {}
     code = rule.code
+    application_letter = getattr(t, "code", None) == "APPLICATION_LETTER"
+    if application_letter and code in ("R-F01", "R-F02"):
+        date_evidence = application_date_evidence(text)
+        signature_date = date_evidence["date"] if date_evidence else None
+        signature_raw = text[date_evidence["start"]:date_evidence["end"]].strip() if date_evidence else ""
+    else:
+        signature_date = fields.get("signature_date")
+        signature_raw = fields.get("signature_date_raw") or ""
     if code == "R-F01":
         need = (fmt.get("doc_elements") or [])
         if not isinstance(need, list) or not need:
@@ -83,23 +92,21 @@ def _check_one(rule: CheckRule, m, ver, pr: ParseResult | None, t) -> list[Issue
             "body": len(text) > 80,
             "closing": fields.get("closing") or ("此致" in text or "敬礼" in text),
             "signature": fields.get("signature_name") or any(k in text[-200:] for k in ("签名", "汇报人", "申请人")),
-            "date": fields.get("signature_date") or (code != 'APPLICATION_LETTER'
-                     and any(ch in text[-120:] for ch in ("年", "-"))),
+            "date": signature_date or (not application_letter and any(ch in text[-120:] for ch in ("年", "-"))),
         }
         if any(not isinstance(k, str) or k not in mapping for k in need):
             return None
         for k in need:
             if not mapping.get(k):
-                missing.append(k)
+                missing.append("落款日期" if application_letter and k == "date" else k)
         if missing:
             return [_draft(rule, m, ver, f"缺少文书要素：{','.join(missing)}", ",".join(missing), "应包含 " + ",".join(need))]
         return []
     if code == "R-F02":
-        raw = fields.get("signature_date_raw") or ""
-        if not fields.get('signature_date') or not raw:
+        if not signature_date or not signature_raw:
             return None
-        if fields.get("signature_date") and "年" not in str(raw) and raw:
-            return [_draft(rule, m, ver, "落款日期未按“××××年××月××日”书写", raw, "××××年××月××日")]
+        if "年" not in str(signature_raw):
+            return [_draft(rule, m, ver, "落款日期未按“××××年××月××日”书写", signature_raw, "××××年××月××日")]
         return []
     if code == "R-F03":
         slots = fmt.get("signature_slots") or []

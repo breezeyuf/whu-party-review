@@ -59,3 +59,22 @@ def test_no_comparable_identity_fields_skip_instead_of_pass():
 @pytest.mark.parametrize('code', ['R-F01','R-F02','R-F03','R-F04','R-F05'])
 def test_unconfigured_or_unmeasured_format_rules_skip(code):
     assert evaluate(code)[1][0]['result']=='SKIPPED'
+
+
+@pytest.mark.parametrize(('cached', 'correction', 'result'), [
+    ({}, None, 'FAIL'),
+    ({'signature_date': '2004-05-12', 'signature_date_raw': '2004年5月12日'}, None, 'FAIL'),
+    ({}, '申请日期：2026年9月15日', 'PASS'),
+])
+def test_application_structure_requires_signature_date_in_effective_text(cached, correction, result):
+    source = ('入党申请书\n敬爱的党组织：\n出生日期：2004年5月12日\n'
+              + '这是用于软件验收的虚构材料。' * 6 + '\n此致\n敬礼\n申请人：虚构学生')
+    _, m, parsed, kind, rules = fixture('R-F01', text=source)
+    kind.code = 'APPLICATION_LETTER'
+    kind.format_requirements = {'doc_elements': ['title', 'salutation', 'body', 'closing', 'signature', 'date']}
+    parsed.extracted_fields = cached
+    if correction:
+        parsed.corrected_text = source + '\n' + correction
+    issues, results = run_format(None, [m], {m.id: N(id=1)}, {1: parsed}, {1: kind}, rule_set=rules)
+    assert results[0]['result'] == result
+    assert [issue.actual_value for issue in issues] == (['落款日期'] if result == 'FAIL' else [])

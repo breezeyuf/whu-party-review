@@ -1,3 +1,4 @@
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 import pytest
@@ -93,6 +94,36 @@ def test_batch_retry_validates_all_children_before_any_requeue(case, as_client):
 def test_non_ai_retry_is_unchanged(case, as_client):
     c=case;j=c.add(Job,job_type="EXPORT",status="FAILED",created_by=c.student.id,created_at=now());c.db.flush()
     assert as_client(c.student).post(f"/api/jobs/{j.id}/retry").status_code==200
+
+
+@pytest.mark.parametrize(('attempts', 'still_current', 'expected_job', 'expected_submission'), [
+    (2, True, "QUEUED", "QUEUED"),
+    (3, True, "FAILED", "FAILED"),
+    (3, False, "FAILED", "RUNNING"),
+])
+def test_recovery_updates_only_the_current_ai_check(case, as_client, attempts, still_current,
+                                                    expected_job, expected_submission):
+    from worker import _recover
+
+    c = case
+    c.sub.status = "BRANCH_REVIEW"
+    expired = now() - timedelta(minutes=20)
+    stale = job(c, c.reviewer, status="RUNNING", started_at=expired, heartbeat_at=expired)
+    stale.attempts = attempts
+    current = stale if still_current else job(c, c.reviewer, status="RUNNING", heartbeat_at=now())
+    c.sub.ai_job_id, c.sub.ai_status = current.id, "RUNNING"
+    c.db.flush()
+    assert _recover(c.db, 300) == 1
+    assert stale.status == expected_job
+    assert (c.sub.ai_status, c.sub.ai_job_id, c.sub.latest_report_id) == (
+        expected_submission, current.id, c.report.id,
+    )
+    if expected_submission == "FAILED":
+        client = as_client(c.reviewer)
+        review = client.post(f"/api/submissions/{c.sub.id}/review", json={"level": "BRANCH", "decision": "pass"})
+        assert review.status_code == 409 and review.json()["code"] == 40901
+        assert client.post(f"/api/jobs/{stale.id}/retry").status_code == 200
+        assert stale.status == c.sub.ai_status == "QUEUED"
 
 
 

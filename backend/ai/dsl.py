@@ -370,15 +370,20 @@ def required_for_stage(ctx: DSLContext, nodes_by_stage: dict, stage: int) -> Che
 def _monotonic(ctx: DSLContext, p: dict) -> CheckResult:
     codes = p.get("nodes") or []
     vals = []
+    pending = False
     for c in codes:
         n = ctx.nodes.get(c)
-        if n and n.date:
+        if n and n.pending_review:
+            pending = True
+        elif n and n.date:
             vals.append((c, n.date))
     bad = []
     for (c1, d1), (c2, d2) in zip(vals, vals[1:]):
         if d2 <= d1:
             bad.append(f"{c1}->{c2}")
     ok = not bad
+    if ok and pending:
+        return CheckResult(ok=True, skipped=True, reason="日期待人工确认")
     return CheckResult(ok=ok, actual=",".join(bad) if bad else "递增", expected="关键节点严格递增")
 
 

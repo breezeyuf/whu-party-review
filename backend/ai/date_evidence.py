@@ -5,7 +5,7 @@ from sqlalchemy import and_
 from models import ParseResult, TimeNodeExtraction, Material, Submission, ArchiveTimeNode, TimeNodeDef, MaterialType
 
 MIN_CONFIDENCE = .7
-POLICY_VERSION = 4
+POLICY_VERSION = 5
 REVIEW_CODE = 'DATE-REVIEW'
 REVIEW_PREFIX = '待人工确认日期：'
 
