@@ -107,7 +107,7 @@ export default function CompleteSettingsPage() {
   const seed = async (resetData) => {
     if (busy) return
     setBusy("demo")
-    try { const r = await seedDemo({ reset: resetData, run_checks: true }); message("demo", `演示档案 ${r.archives} · 用户 ${r.users}`); setReset(false) }
+    try { const r = await seedDemo({ reset: resetData, run_checks: true }); message("demo", `样本档案 ${r.archives} · 用户 ${r.users}`); setReset(false) }
     catch (e) { message("demo", e.message || "初始化失败", true) } finally { setBusy("") }
   }
   if (loadError) return <ErrorState error={loadError} onRetry={load} />
@@ -141,10 +141,10 @@ export default function CompleteSettingsPage() {
       <div className="mt-3 flex gap-2"><button type="button" className="btn btn-primary btn-sm" disabled={!!busy || (adminOnly && !isAdmin)} onClick={() => save(key)}>保存{title}</button>{["ai","ocr","ocr_vision","delivery"].includes(key) && <button type="button" className="btn btn-outline btn-sm" disabled={!!busy || !isAdmin} onClick={() => test(key)}>{key === "delivery" ? "检查投递配置（不发送）" : key === "ai" ? "测试虚构文本校对" : `测试${title}`}</button>}</div>
       {messages[key] && <p role="status" className={`mt-2 text-xs ${messages[key].error ? "text-error" : "text-success"}`}>{messages[key].text}</p>}
     </section>)}
-    <section hidden={activeSection !== "maintenance"} className="surface-card space-y-3 p-4" aria-label="维护工具"><h2 className="text-sm font-medium">演示数据</h2><p className="text-xs">生成独立标记的虚构组织、账号和材料。</p><div className="flex gap-2"><button type="button" className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => seed(false)}>初始化</button><button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => setReset(true)}>清理并重建</button></div>{messages.demo && <p role="status" className={messages.demo.error ? "text-error" : "text-success"}>{messages.demo.text}</p>}</section>
+    <section hidden={activeSection !== "maintenance"} className="surface-card space-y-3 p-4" aria-label="维护工具"><h2 className="text-sm font-medium">隔离样本维护</h2><p className="text-xs">生成独立标记的虚构组织、账号和材料。</p><div className="flex gap-2"><button type="button" className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => seed(false)}>初始化</button><button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => setReset(true)}>清理并重建</button></div>{messages.demo && <p role="status" className={messages.demo.error ? "text-error" : "text-success"}>{messages.demo.text}</p>}</section>
     <ConfirmDialog open={blocker.state === "blocked"} title="配置尚未保存" confirmText="放弃修改并离开"
       message="离开会丢失尚未保存的配置。可取消并返回保存。" danger
       onClose={() => blocker.reset?.()} onConfirm={() => blocker.proceed?.()} />
-    <ConfirmDialog open={reset} danger title="重建演示数据" confirmText="确认重建" busy={!!busy} message="仅删除并重建标记为演示的数据，真实账号和真实材料不会被清理。操作不可撤销，确认继续？" onClose={() => setReset(false)} onConfirm={() => seed(true)} />
+    <ConfirmDialog open={reset} danger title="重建隔离样本" confirmText="确认重建" busy={!!busy} message="仅删除并重建已标记的隔离样本，真实账号和真实材料不会被清理。操作不可撤销，确认继续？" onClose={() => setReset(false)} onConfirm={() => seed(true)} />
   </div>
 }

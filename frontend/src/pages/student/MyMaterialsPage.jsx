@@ -135,7 +135,7 @@ export default function MyMaterialsPage() {
           {pastStages.map(entry => <option key={entry.stage_code} value={entry.stage_code}>{meta.stages?.find(stage => Number(stage.code) === Number(entry.stage_code))?.name || `阶段 ${entry.stage_code}`}（历史）</option>)}
         </select>
       </label>}>{stageName}</PageHeader>
-      <section className="surface-card mb-4 flex flex-wrap items-center justify-between gap-3 p-4" aria-label="材料办理状态">
+      <section className="surface-card workbench-status workbench-status--material mb-5" aria-label="材料办理状态">
         <div className="min-w-0" role="status">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {!history && !mats.loading && !mats.error && missingItems > 0 && <p className="text-base font-semibold">还有 {missingItems} 项材料待补</p>}

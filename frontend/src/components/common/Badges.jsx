@@ -39,8 +39,3 @@ export function ReviewStatusBadge({ code }) {
   const meta = useMeta()
   return <span className={`badge badge-sm badge-soft inline-flex shrink-0 whitespace-nowrap ${STATUS_BADGE[code] || "badge-ghost"}`}>{reviewStatusName(meta, code)}</span>
 }
-
-export function DemoBadge({ show }) {
-  if (!show) return null
-  return <span className="badge badge-outline badge-xs">演示数据</span>
-}

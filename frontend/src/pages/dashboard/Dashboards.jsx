@@ -25,19 +25,26 @@ export function StudentDashboard({ data, onRefresh, refreshing }) {
     { title: "查看审核结果", hint: sub.status === "RETURNED" ? "已退回，请完成整改" : "关注消息与发展进度", to: sub.status === "RETURNED" ? "/my/rectification" : "/my/progress" },
   ]
   return <div className="home-stack">
-    <section className="next-action" aria-labelledby="student-next-action">
-      <div className="next-action-context"><span>{data.stage_name || "当前发展阶段"}</span><StatusBadge code={sub.status} /></div>
-      <p className="section-eyebrow">现在需要你做什么</p>
-      <h2 id="student-next-action">{next.title}</h2>
-      <p className="next-action-description">{next.description}</p>
-      <div className="next-action-footer"><Link className="btn btn-primary" to={next.to}>{next.label}</Link></div>
+    <section className="next-action student-next-action" aria-labelledby="student-next-action">
+      <div className="next-action-context"><span>{data.stage_name || "当前发展阶段"}</span>{sub.status && <StatusBadge code={sub.status} />}</div>
+      <div className="student-action-body">
+        <div>
+          <h2 id="student-next-action">{next.title}</h2>
+          <p className="next-action-description">{next.description}</p>
+          <Link className="btn btn-primary mt-4" to={next.to}>{next.label}</Link>
+        </div>
+        <div className="student-checklist-progress">
+          <p role="status">必需材料 <strong>{checklist.loading ? "加载中…" : checklist.error ? "暂不可用" : progress ? `${progress.actual}/${progress.expected}` : "暂无统计"}</strong></p>
+          {!checklist.loading && !checklist.error && progress?.expected > 0 && <progress aria-label="必需材料完成进度" value={progress.actual} max={progress.expected} />}
+        </div>
+      </div>
+      {checklist.error && <div className="mt-3"><ErrorState error={checklist.error} onRetry={() => checklist.reload().catch(() => {})} /></div>}
     </section>
-    <section className="service-section" aria-labelledby="student-process">
-      <div className="section-heading"><h2 id="student-process">本阶段办理流程</h2><span className="text-sm text-base-content/65">必需材料 {checklist.loading ? "加载中…" : progress ? `${progress.actual}/${progress.expected}` : "暂无统计"}</span></div>
-      {checklist.error && <div className="mb-4"><ErrorState error={checklist.error} onRetry={() => checklist.reload().catch(() => {})} /></div>}
+    <section className="service-section student-process" aria-labelledby="student-process">
+      <div className="section-heading"><h2 id="student-process">本阶段办理流程</h2></div>
       <ol className="process-list">{steps.map((step, index) => <li key={step.title} className={index === next.step ? "is-current" : index < next.step ? "is-complete" : ""}>
         <span className="process-number" aria-hidden="true">{index < next.step ? <Check size={17} /> : index + 1}</span>
-        <div><Link to={step.to}>{step.title}</Link><p>{step.hint}</p>{index === next.step && <span className="process-current-label">当前步骤</span>}</div>
+        <div><Link to={step.to} aria-current={index === next.step ? "step" : undefined}>{step.title}</Link><p>{step.hint}</p>{index === next.step && <span className="process-current-label">当前步骤</span>}</div>
       </li>)}</ol>
     </section>
   </div>

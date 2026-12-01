@@ -84,7 +84,16 @@ export default function AppLayout({ children }) {
           if (navOpen && next && next !== menuButton.current && !event.currentTarget.contains(next)) setNavOpen(false)
         }}>
         <nav aria-label="主要导航" key={roleKey}>{groups.map((group) => <NavigationGroup key={group.group} group={group} pathname={pathname} onNavigate={followNavLink} />)}</nav>
-        <div className="service-sidebar-footer">{activeOrganization(user)}<br /><span>按当前身份显示可办理事项</span></div>
+        {user && <div className="service-sidebar-footer">
+          <Link to="/profile" className="service-identity" onClick={followNavLink}>
+            <span className="service-identity-avatar" aria-hidden="true"><UserRound size={19} /></span>
+            <span className="service-identity-details">
+              <strong>{user.real_name || user.username}</strong>
+              <span>{activeOrganization(user)}</span>
+              {user.username && <span className="mono">编号 {user.username}</span>}
+            </span>
+          </Link>
+        </div>}
       </aside>
       <main ref={main} id="main-content" tabIndex={-1} className="service-main">{children}</main>
     </div>

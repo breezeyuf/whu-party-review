@@ -359,7 +359,7 @@ export default function UsersPage() {
       </section>
       <div className="surface-card p-2">
         <DataTable scrollLabel="用户列表" loading={req.loading} error={req.error} onRetry={req.reload} rows={req.data?.items || []} empty={query.q || query.role || query.org_id || query.is_active ? "没有符合条件的用户" : "暂无用户"} columns={[
-          { key: "name", title: "用户", className: "min-w-32", render: (r) => <><div>{r.real_name} {r.is_demo && <span className="badge badge-outline badge-xs">演示</span>}</div><div className="mono text-xs text-base-content/50">{r.username}</div></> },
+          { key: "name", title: "用户", className: "min-w-32", render: (r) => <><div>{r.real_name}</div><div className="mono text-xs text-base-content/50">{r.username}</div></> },
           { key: "org", title: "组织", className: "min-w-28", render: (r) => r.org_name },
           { key: "roles", title: "角色", className: "min-w-32", render: (r) => <span className="text-xs">{(r.roles || []).map((x) => roleName(meta, x.role || x)).join("、")}</span> },
           { key: "st", title: "状态", className: "min-w-[6.5rem] whitespace-nowrap", render: (r) => r.is_active === false
