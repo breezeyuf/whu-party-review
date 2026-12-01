@@ -164,7 +164,7 @@ def run_timeline(db, submission, node_map: dict, upload_date: date | None = None
         cres = []
         skip_all = False
         fail = False
-        required_failed = False
+        independent_failed = False
         last_fail = None
         date_failures = []
         date_incomplete = False
@@ -187,6 +187,8 @@ def run_timeline(db, submission, node_map: dict, upload_date: date | None = None
                     if selected != "*" and (not isinstance(selected, (list, tuple)) or any(not isinstance(code, str) for code in selected)):
                         raise ValueError("invalid selected nodes")
                     evaluated = _valid_date_sources(ctx, node_map, chk)
+                elif chk.get("op") == "monotonic":
+                    evaluated = [(run_checks(ctx, [chk])[0], None)]
                 else:
                     pending_input = any(node_map.get(code, {}).get('pending_review') or (
                         str(chk.get('op', '')).startswith('seq_') and node_map.get(code, {}).get('pending_sources'))
@@ -203,16 +205,15 @@ def run_timeline(db, submission, node_map: dict, upload_date: date | None = None
                     continue
                 if not r.ok:
                     fail = True
-                    required_failed = required_failed or chk.get("op") == "required"
+                    independent_failed = independent_failed or chk.get("op") in ("required", "monotonic")
                     last_fail = (r, source, chk)
                     if chk.get("op") == "valid_date" and source is not None:
                         date_failures.append((r, source, chk))
-        # Cross-node comparisons need all inputs. In contrast, a date-only rule
-        # checks each material source independently: an unknown upload day must
-        # not suppress a proven invalid date from another source.
+        # A required-node failure or a proven reversal remains conclusive when
+        # another condition is pending. Date-only checks are independent by source.
         date_only = all(isinstance(chk, Mapping) and chk.get("op") == "valid_date" for chk in checks)
         invalid = next((r.reason for r in cres if r.skipped and r.reason.startswith("时间规则参数无效")), None)
-        if skip_all and (invalid or not (required_failed or (date_only and fail))):
+        if skip_all and (invalid or not (independent_failed or (date_only and fail))):
             reason = invalid or ("日期待人工确认" if any(r.skipped and r.reason.startswith("日期待人工确认") for r in cres)
                                 else "缺少真实材料上传日期或日期来源" if date_incomplete else "节点缺失")
             results.append({"rule_code": rule.code, "result": "SKIPPED", "reason": reason})

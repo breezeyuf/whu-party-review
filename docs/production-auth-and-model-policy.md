@@ -38,6 +38,6 @@ python backend/auth_setup.py --mode sso --login-url https://cas.school.example/l
 
 ## 验收边界
 
-隔离数据库、模拟 CAS 服务和模拟模型可验证协议、权限、会话失效及网络限制；不能代替学校真实服务登记、真实账号联调、目标服务器和材料准确率验收。Windows 新包的构建/自检也不能代替另一台干净机器和原生 Office 验收。部署前备份数据库，先停止旧 worker，再启动升级版本执行 0005、0006 等待执行的事务迁移。
+隔离数据库、模拟 CAS 服务和模拟模型可验证协议、权限、会话失效及网络限制；不能代替学校真实服务登记、真实账号联调、目标服务器和材料准确率验收。Windows 新包的构建/自检也不能代替另一台干净机器和原生 Office 验收。部署前备份数据库，先停止旧 worker，再启动升级版本执行待应用的事务迁移。迁移 0007 会将仍指向已失败 AI 校验任务的在途提交包更正为失败状态，管理员可重试原任务，审核人员也可从办理页面重新发起校验。
 
 CAS 协议依据：[Apereo CAS Protocol Specification](https://apereo.github.io/cas/development/protocol/CAS-Protocol-Specification.html)。

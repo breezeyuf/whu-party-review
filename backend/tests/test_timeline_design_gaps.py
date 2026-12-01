@@ -74,6 +74,27 @@ def test_required_nodes_still_report_missing_values():
     assert issues and results[0]["result"] == "FAIL"
 
 
+def test_stage_order_keeps_proven_reversal_with_unrelated_pending_date():
+    stage_nodes = ["T08", "T09", "T10", "T11", "T12", "T13", "T14", "T15", "T16"]
+    checks = [{"op": "required", "nodes_by_stage": {"4": stage_nodes}},
+              {"op": "monotonic", "nodes": ["T02", "T04", "T08", "T14", "T20"]}]
+    nodes = {code: {"date": "2026-01-10"} for code in stage_nodes}
+    nodes["T02"] = {"pending_review": True, "sources": [{"date": "2025-01-01", "usable": False}]}
+    nodes["T08"]["date"] = "2026-04-09"
+    nodes["T14"]["date"] = "2026-03-14"
+
+    _, issues, results = _evaluate("R-T22", checks, nodes)
+    assert [(issue.rule_code, issue.actual_value) for issue in issues] == [
+        ("DATE-REVIEW", "2025-01-01"), ("R-T22", "T08->T14"),
+    ]
+    assert results[-1]["result"] == "FAIL"
+
+    nodes["T14"]["date"] = "2026-04-10"
+    _, issues, results = _evaluate("R-T22", checks, nodes)
+    assert [issue.rule_code for issue in issues] == ["DATE-REVIEW"]
+    assert results[-1]["result"] == "SKIPPED"
+
+
 def test_sequence_range_does_not_replace_missing_end_with_today():
     _, issues, results = _evaluate("R-T23", [
         {"op": "seq_in_range", "seq": "T06[*]", "from": "T04", "to": "T08"}],

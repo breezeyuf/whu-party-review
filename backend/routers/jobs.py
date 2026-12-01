@@ -122,10 +122,12 @@ def retry(jid: int, db: Session = Depends(get_db), actor: Actor = Depends(get_cu
         raise conflict("仅失败或部分失败的任务可重试")
     from services.ai_job_policy import validate_ai_job, lock_submission, job_actor, require_actor, require_no_other_job
     if j.job_type == "AI_CHECK":
-        validate_ai_job(db, j, actor)
+        sub = validate_ai_job(db, j, actor)
+        sub.ai_status, sub.ai_job_id = "QUEUED", j.id
     elif j.job_type == "BATCH_AI_CHECK":
         failed = db.query(Job).filter(Job.parent_id == jid, Job.status == "FAILED").all()
         targets = {int((k.params or {}).get("submission_id") or k.target_id): k for k in failed}
+        locked_submissions = {}
         if not targets and not db.query(Job.id).filter(Job.parent_id == jid).first():
             targets = {int(sid): None for sid in (j.params or {}).get("submission_ids", [])}
         for sid, child in sorted(targets.items()):
@@ -133,6 +135,11 @@ def retry(jid: int, db: Session = Depends(get_db), actor: Actor = Depends(get_cu
             job_actor(db, child or j, sub)
             require_actor(db, sub, actor)
             require_no_other_job(db, sub, child or j)
+            locked_submissions[sid] = sub
+        for sid, child in targets.items():
+            if child is not None:
+                sub = locked_submissions[sid]
+                sub.ai_status, sub.ai_job_id = "QUEUED", child.id
     n = 0
     if j.job_type == "BATCH_AI_CHECK":
         kids = db.query(Job).filter(Job.parent_id == jid, Job.status == "FAILED").all()
