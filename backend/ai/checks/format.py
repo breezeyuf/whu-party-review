@@ -83,7 +83,7 @@ def _check_one(rule: CheckRule, m, ver, pr: ParseResult | None, t) -> list[Issue
         signature_raw = fields.get("signature_date_raw") or ""
     if code == "R-F01":
         need = (fmt.get("doc_elements") or [])
-        if not isinstance(need, list) or not need:
+        if not isinstance(need, (list, tuple)) or not need:
             return None
         missing = []
         mapping = {
