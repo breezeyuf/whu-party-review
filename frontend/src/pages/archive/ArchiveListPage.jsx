@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from "react-router-dom"
 import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
 import DataTable, { Pager } from "../../components/common/DataTable"
-import { DemoBadge } from "../../components/common/Badges"
 import { Modal, ConfirmDialog } from "../../components/common/Modal"
 import { ErrorState } from "../../components/common/States"
 import { usePagination } from "../../hooks/usePagination"
@@ -145,7 +144,6 @@ export default function ArchiveListPage() {
             { key: "name", title: "学生", className: "min-w-40", render: (r) => (
               <div className="space-y-1">
                 <Link className="link link-hover font-semibold text-info [overflow-wrap:anywhere]" to={`/archives/${r.id}`}>{r.real_name}</Link>{" "}
-                <DemoBadge show={r.is_demo} />
                 <div className="mono whitespace-nowrap text-xs text-base-content/70">{r.student_no}</div>
                 <p className="text-xs leading-snug text-base-content/70 sm:hidden">{[r.college_name, r.branch_name].filter(Boolean).join(" · ")}</p>
               </div>

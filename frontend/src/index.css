@@ -228,16 +228,43 @@ a.surface-card:hover {
   font-feature-settings: "tnum";
 }
 
-/* ---- 登录页品牌区 ---- */
-.brand-panel {
-  background:
-    radial-gradient(120% 90% at 15% 0%, rgb(255 255 255 / 0.12), transparent 55%),
-    linear-gradient(160deg, #8f1a21 0%, #b4222a 52%, #7e151c 100%);
-  color: #fdf6f3;
+/* 登录页 */
+.login-screen {
+  display:grid;
+  justify-items:end;
+  align-items:center;
+  min-height:100vh;
+  min-height:100svh;
+  padding:32px clamp(32px, 10vw, 180px);
+  background:#d6c1ac url("./assets/party-affairs-login.webp") 40% center / cover no-repeat;
+  color:#28221e;
+  font-family:SimSun, "宋体", "Songti SC", STSong, "Noto Serif CJK SC", serif;
 }
-.brand-panel .brand-dot {
-  background: rgb(255 255 255 / 0.14);
-  border: 1px solid rgb(255 255 255 / 0.22);
+.login-screen :is(h1, input, button, a, summary) { font-family:inherit; }
+.login-card {
+  width:min(100%, 27rem);
+  padding:32px clamp(22px, 3vw, 38px) 36px;
+  background:#fffbf6;
+  border:1px solid #e3d5c7;
+  border-top:4px solid #a32630;
+  border-radius:8px;
+  box-shadow:0 18px 55px rgb(59 31 14 / .2);
+}
+.login-card-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:24px; padding-bottom:19px; border-bottom:1px solid #e3d5c7; }
+.login-emblem { flex:none; width:clamp(52px, 6vw, 68px); height:auto; aspect-ratio:1; object-fit:cover; border-radius:50%; }
+.login-card-heading p { color:#70564a; font-size:.9375rem; }
+.login-card-heading h1 { margin-top:7px; font-size:clamp(1.75rem,3vw,2.25rem); line-height:1.25; letter-spacing:normal; }
+.login-form { display:grid; gap:16px; }
+.login-field { display:grid; gap:6px; }
+.login-card .input { min-height:44px; border-color:#9b8475; background:#fffdfa; }
+.login-card .btn-primary { min-height:44px; }
+.login-card :is(input,button,a,summary):focus-visible { outline:2px solid #8c242c; outline-offset:3px; }
+@media (max-width:680px) {
+  .login-screen { justify-items:center; padding:24px 16px; background-position:52% center; }
+  .login-card { padding:24px 22px 28px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .login-card { animation:none; }
 }
 
 /* 页面淡入 */
@@ -276,8 +303,31 @@ main > * {
 .service-nav-link { display:block; border-left:3px solid transparent; padding:11px 12px; font-size:14px; color:#374553; text-decoration:none; margin:2px 0; border-radius:0 3px 3px 0; }
 .service-nav-link:hover { background:#f3f5f7; }
 .service-nav-link.is-active { border-left-color:var(--color-primary); background:#f8ecee; color:#8f2029; font-weight:650; }
-.service-sidebar-footer { margin-top:auto; padding:20px 12px; border-top:1px solid #e5e9ed; font-size:12px; line-height:1.7; color:#697580; }
-.service-sidebar-footer span { color:#808b95; font-size:11px; }
+.service-sidebar-footer { margin-top:auto; padding:12px 0; border-top:1px solid #e5e9ed; }
+.service-identity {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr);
+  align-items:start;
+  gap:9px;
+  padding:9px 8px;
+  border:1px solid var(--color-base-300);
+  border-radius:5px;
+  background:var(--color-base-200);
+  text-decoration:none;
+}
+.service-identity:hover { border-color:#9eacb9; background:#edf0f3; }
+.service-identity-avatar {
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  border:1px solid #e7cdd0;
+  border-radius:50%;
+  background:#f8ecee;
+  color:#8f2029;
+}
+.service-identity-details { display:grid; gap:3px; overflow-wrap:anywhere; font-size:12px; line-height:1.4; color:#526170; }
+.service-identity-details strong { color:var(--color-base-content); font-size:13px; }
 .service-main { flex:1; min-width:0; width:100%; max-width:1328px; padding:32px 40px 56px; margin-inline:auto; outline:none; }
 .service-menu-toggle { display:none; }
 .skip-link { position:fixed; top:-100px; left:16px; z-index:100; background:#f4cc52; color:#111; padding:12px 18px; }
@@ -348,8 +398,10 @@ main > * {
   .service-filter-panel--compact > .service-filter-fields > button { justify-self:start; }
 }
 .service-batch-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:16px; background:#f0f4f8; border:1px solid #d0dbe5; margin-bottom:16px; border-radius:4px; }
-.review-grid { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:24px; align-items:start; }
+.review-grid { display:grid; grid-template-columns:minmax(0,1.08fr) minmax(0,1fr); gap:20px; align-items:start; }
 .review-preview { min-width:0; position:sticky; top:92px; }
+.review-preview-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 16px; border-bottom:1px solid var(--color-base-300); }
+.review-preview-content { padding:12px; background:var(--color-base-200); }
 .review-preview .preview-scroll { max-height:calc(100vh - 250px); overflow:auto; }
 .review-inspection { min-width:0; padding:12px; }
 .review-preview:focus-visible, .review-inspection:focus-visible, .review-decision:focus-visible {
@@ -357,11 +409,12 @@ main > * {
   outline-offset:2px;
 }
 .review-issues-pane { max-height:clamp(26rem, calc(100vh - 220px), 48rem); overflow:auto; padding:2px 4px 8px 0; }
-.review-workspace .issue-card { padding:16px; }
+.review-workspace .issue-card { padding:12px; border:0; border-top:1px solid var(--color-base-300); border-radius:0; }
 .review-workspace .issue-card.is-active {
-  border-color:color-mix(in oklab,var(--color-info) 46%,var(--color-base-300));
+  background:color-mix(in oklab,var(--color-info) 5%,var(--color-base-100));
   box-shadow:inset 3px 0 var(--color-info);
 }
+.review-workspace .issue-filters { align-items:center; border-bottom:1px solid var(--color-base-300); padding-bottom:10px; }
 .review-workspace .issue-title { display:block; font-size:0.9375rem; font-weight:600; line-height:1.5; }
 .review-workspace button.issue-title:hover { color:var(--color-info); }
 .review-workspace .issue-description { font-size:0.875rem; line-height:1.65; white-space:pre-wrap; }
@@ -376,7 +429,7 @@ main > * {
 .review-workspace .issue-fact-separator { display:none; }
 .review-workspace .issue-reading-label { display:block; font-weight:600; color:var(--color-base-content); }
 .review-workspace .issue-quote-text, .review-workspace .issue-suggestion-text { display:block; margin-top:4px; font-size:0.8125rem; line-height:1.65; white-space:pre-wrap; }
-.review-workspace .issue-suggestion { padding:8px 12px; }
+.review-workspace .issue-suggestion { padding:8px 10px; border-inline-start:2px solid var(--color-base-300); }
 .review-workspace .issue-card-actions { margin-top:12px; padding-top:6px; border-top:1px solid var(--color-base-200); }
 .review-workspace .material-location { border-color:color-mix(in oklab,var(--color-info) 56%,var(--color-base-300)); background:transparent; }
 .review-workspace .material-location[data-active="true"] { border-color:var(--color-info); background:color-mix(in oklab,var(--color-info) 8%,transparent); }
@@ -437,3 +490,99 @@ main > * {
 .plain-disclosure > .details-content { padding:10px 0 2px; }
 .action-popover { position:relative; }
 .action-popover-panel { position:absolute; top:100%; right:0; z-index:30; min-width:176px; display:flex; flex-direction:column; gap:4px; background:var(--color-base-100); border:1px solid var(--color-base-300); padding:8px; box-shadow:0 4px 15px color-mix(in oklab, var(--color-base-content) 7%, transparent); border-radius:4px; }
+
+
+/* Shared hierarchy for the student and reviewer entry points. */
+.student-next-action .next-action-context {
+  margin-bottom:14px;
+  padding-bottom:12px;
+  border-bottom:1px solid var(--color-base-300);
+}
+.student-action-body {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(11rem, 16rem);
+  align-items:start;
+  gap:20px;
+}
+.student-checklist-progress {
+  border-inline-start:1px solid var(--color-base-300);
+  padding-inline-start:20px;
+  font-size:.875rem;
+}
+.student-checklist-progress p { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
+.student-checklist-progress strong { font-variant-numeric:tabular-nums; }
+.student-checklist-progress progress {
+  display:block;
+  width:100%;
+  height:6px;
+  margin-top:10px;
+  appearance:none;
+  border:0;
+  border-radius:3px;
+  background:var(--color-base-300);
+  overflow:hidden;
+}
+.student-checklist-progress progress::-webkit-progress-bar { background:var(--color-base-300); }
+.student-checklist-progress progress::-webkit-progress-value { background:var(--color-primary); }
+.student-checklist-progress progress::-moz-progress-bar { background:var(--color-primary); }
+.student-process .section-heading { margin-bottom:12px; }
+.student-process .process-list { gap:8px; }
+.student-process .process-list > li { min-width:0; border-radius:4px; padding:10px 12px; }
+.student-process .process-list .is-current { background:#f8ecee; }
+.student-process .process-list [aria-current="step"] { color:#8f2029; }
+
+.workbench-status {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px 18px;
+  padding:12px 16px;
+  border-inline-start:3px solid var(--color-info);
+  font-size:.875rem;
+  line-height:1.55;
+}
+.workbench-status > p { flex:1 1 18rem; min-width:0; }
+.workbench-status[data-attention="true"] { border-inline-start-color:var(--color-warning); }
+.workbench-status--material { border-inline-start-color:var(--color-primary); }
+.workbench-status-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.review-workspace-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; overflow-wrap:anywhere; }
+.review-workspace-stage { border-radius:3px; padding:1px 7px; background:#e9eff5; color:#304d65; white-space:nowrap; }
+
+.review-queue-scope {
+  padding:4px 12px 0;
+  border:1px solid var(--color-base-300);
+  border-radius:var(--radius-box) var(--radius-box) 0 0;
+  background:var(--color-base-100);
+}
+.review-queue-scope .content-tabs { margin-bottom:4px; }
+.review-queue .service-filter-panel {
+  display:grid;
+  gap:10px;
+  margin-bottom:16px;
+  border-top:0;
+  border-radius:0 0 var(--radius-box) var(--radius-box);
+  padding:10px 14px 12px;
+}
+.review-queue .service-filter-panel .service-inline-details { margin:0; }
+.review-queue-results { padding:4px 8px; }
+.review-queue-student {
+  display:inline-block;
+  max-width:100%;
+  text-decoration:underline;
+  text-underline-offset:3px;
+}
+.review-queue-deadline { display:grid; gap:2px; font-size:.75rem; line-height:1.45; }
+
+@media (min-width:900px) {
+  .review-queue .service-filter-panel:not(:has(details[open])) { grid-template-columns:minmax(0,1fr) auto; align-items:end; }
+}
+@media (max-width:680px) {
+  .student-action-body { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .student-checklist-progress { border-inline-start:0; border-top:1px solid var(--color-base-300); padding:12px 0 0; }
+  .student-process .process-list a { display:inline-block; min-height:26px; }
+  .student-next-action .btn-primary, .workbench-status .btn,
+  .review-preview .review-preview-toggle, .review-queue .service-filter-panel :is(input, select) { min-height:44px; }
+  .review-inspection .content-tab { min-height:44px; }
+  .review-queue-results { padding-inline:0; }
+}

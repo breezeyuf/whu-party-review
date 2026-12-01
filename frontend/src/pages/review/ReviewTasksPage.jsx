@@ -5,12 +5,11 @@ import PageHeader from "../../components/layout/PageHeader"
 import FilterBar from "../../components/common/FilterBar"
 import ContentTabs from "../../components/common/ContentTabs"
 import DataTable, { Pager } from "../../components/common/DataTable"
-import { DemoBadge } from "../../components/common/Badges"
 import { usePagination } from "../../hooks/usePagination"
 import { useRequest } from "../../hooks/useRequest"
 import { listSubmissions, batchReview } from "../../api/submissions"
 import { batchAiCheck, completionNotices } from "../../api/reports"
-import { daysLeftText, issueCountsText, recoName, statusName } from "../../utils/format"
+import { daysLeftText, fmtDate, issueCountsText, recoName, statusName } from "../../utils/format"
 import { useToast } from "../../context/ToastContext"
 import { useAuth } from "../../context/AuthContext"
 import { useMeta } from "../../context/MetaContext"
@@ -176,11 +175,11 @@ function ReviewQueue({ activeRole, draftScope }) {
   }
 
   return (
-    <div>
+    <div className="review-queue">
       <PageHeader title={level === "ORG" ? "备案待办" : "审核待办"} extra={(
         <button type="button" className={`btn btn-sm ${urgent ? "btn-primary" : "btn-outline"}`} aria-pressed={urgent} disabled={busy} onClick={toggleUrgent}>今天到期或逾期</button>
       )} />
-      <fieldset disabled={busy} className="min-w-0">
+      <fieldset disabled={busy} className="review-queue-scope min-w-0">
         <ContentTabs items={SCOPES} value={scope} onChange={value => changeFilters({ todo: value === "todo" ? "true" : "false" })} label="任务范围" idPrefix="review-scope" />
       </fieldset>
       <section role="tabpanel" id={`review-scope-panel-${scope}`} aria-labelledby={`review-scope-${scope}`}>
@@ -234,7 +233,7 @@ function ReviewQueue({ activeRole, draftScope }) {
             })}
           </ul>}
         </section>}
-        <div className="surface-card p-2">
+        <div className="surface-card review-queue-results">
           <fieldset disabled={busy} className="min-w-0">
           <DataTable
             scrollLabel="审核任务列表"
@@ -257,9 +256,8 @@ function ReviewQueue({ activeRole, draftScope }) {
             columns={[
               { key: "student", title: "学生", className: "min-w-28 sm:min-w-40", render: (r) => (
                 <div className="space-y-1">
-                  <Link className="link link-hover font-semibold text-info [overflow-wrap:anywhere]" to={`/review/submissions/${r.id}`} state={{ reviewQueue: search }}
+                  <Link className="review-queue-student font-semibold text-info [overflow-wrap:anywhere]" to={`/review/submissions/${r.id}`} state={{ reviewQueue: search }}
                     aria-label={`打开材料，${studentKey(r) || `提交包 #${r.id}`}`}>{r.student_name || r.student_no || `提交包 #${r.id}`}</Link>{" "}
-                  <DemoBadge show={r.is_demo} />
                   <div className="text-xs leading-snug text-base-content/70">
                     <span className="mono whitespace-nowrap">{r.student_no}</span>{r.branch_name && <span> · {r.branch_name}</span>}
                   </div>
@@ -274,10 +272,16 @@ function ReviewQueue({ activeRole, draftScope }) {
                   {["QUEUED", "RUNNING", "FAILED"].includes(r.ai_status) && <p className={r.ai_status === "FAILED" ? "font-semibold text-error" : "text-base-content/75"}>{({ QUEUED: "检查排队中", RUNNING: "检查运行中", FAILED: "检查失败" })[r.ai_status]}</p>}
                   {r.handover_status === "REQUIRED" && <p className="font-medium">待人工审核</p>}
                   {(r.effective_recommendation || r.recommendation) && <p className="text-base-content/75">{recoName(meta, r.effective_recommendation || r.recommendation)}</p>}
+                  {r.pending_count > 0 && <p className="text-base-content">待确认 {r.pending_count} 条</p>}
                   <p className="text-base-content/70">{issueCountsText(r.issue_counts)}</p>
                 </div>
               ) },
-              { key: "days", title: "截止", className: "whitespace-nowrap", sortKey: "days_left", render: (r) => <span className={`text-xs ${r.days_left != null && r.days_left <= 0 ? "font-semibold text-error" : ""}`}>{daysLeftText(r.days_left)}</span> },
+              { key: "days", title: "截止", className: "whitespace-nowrap", sortKey: "days_left", render: (r) => (
+                <div className="review-queue-deadline">
+                  <span className={r.days_left != null && r.days_left <= 0 ? "font-semibold text-error" : undefined}>{daysLeftText(r.days_left)}</span>
+                  {r.deadline && <time className="hidden text-base-content/70 sm:block" dateTime={r.deadline}>{fmtDate(r.deadline)}</time>}
+                </div>
+              ) },
             ]}
           />
           </fieldset>

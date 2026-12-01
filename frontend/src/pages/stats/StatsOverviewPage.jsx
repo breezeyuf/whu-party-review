@@ -75,7 +75,7 @@ export default function StatsOverviewPage() {
               <h2 className="mb-2 text-sm font-medium">流转趋势</h2>
               {(d.trend || []).length
                 ? <LineChart data={d.trend} lines={[{ key: "submitted", name: "提交" }, { key: "passed", name: "通过" }, { key: "returned", name: "退回" }]} />
-                : <p className="py-16 text-center text-xs text-base-content/45">所选范围内暂无流转记录（演示数据未生成审核流水）</p>}
+                : <p className="py-16 text-center text-xs text-base-content/45">所选范围内暂无流转记录</p>}
             </section>
           </div>
           <section className="surface-card mt-4 p-4">

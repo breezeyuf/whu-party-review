@@ -50,7 +50,7 @@ export default function BatchesPage() {
   return <div>
     <PageHeader title="发展批次" extra={<button type="button" className="btn btn-primary btn-sm" onClick={() => { setError(""); setEdit({ ...EMPTY }) }}>新建批次</button>} />
     <div className="surface-card p-2"><DataTable loading={req.loading} error={req.error} onRetry={req.reload} rows={req.data?.items || []} empty="还没有发展批次" emptyHint="点击右上角“新建批次”开始配置。" columns={[
-      { key: "name", title: "名称", render: (r) => <>{r.name} {r.is_demo && <span className="badge badge-outline badge-xs">演示</span>}</> },
+      { key: "name", title: "名称", render: (r) => r.name },
       { key: "year", title: "年度", render: (r) => r.year },
       { key: "span", title: "起止", render: (r) => `${fmtDate(r.start_date)} ~ ${fmtDate(r.end_date)}` },
       { key: "n", title: "档案", render: (r) => r.archive_count ?? "—" },

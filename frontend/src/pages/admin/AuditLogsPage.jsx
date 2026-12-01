@@ -41,7 +41,7 @@ const ACTION_NAME = {
   RETENTION_KEEP: "到期材料确认保留",
   REVIEW_PASS: "审核通过",
   REVIEW_RETURN: "审核退回",
-  SEED_DEMO: "初始化演示数据",
+  SEED_DEMO: "初始化隔离样本",
   SETTINGS_UPDATE: "修改系统配置",
   SUBMIT: "提交材料",
   UPLOAD: "上传文件",
@@ -63,7 +63,7 @@ const OBJECT_NAME = {
   rule: "规则",
   settings: "系统配置",
   submission: "提交包",
-  demo: "演示数据",
+  demo: "隔离样本",
   user: "用户",
   "": "—",
 }

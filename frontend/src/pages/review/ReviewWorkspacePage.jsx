@@ -12,7 +12,6 @@ import ReviewDecisionPanel from "../../components/review/ReviewDecisionPanel"
 import ReviewTrail from "../../components/review/ReviewTrail"
 import TimelineView from "../../components/archive/TimelineView"
 import RecheckSummary from "../../components/review/RecheckSummary"
-import { DemoBadge } from "../../components/common/Badges"
 import { Loading, ErrorState } from "../../components/common/States"
 import WriteOutcome from "../../components/common/WriteOutcome"
 import { useRequest } from "../../hooks/useRequest"
@@ -24,7 +23,7 @@ import { correctNode, getTimeline } from "../../api/archives"
 import { listVersions } from "../../api/materials"
 import { useToast } from "../../context/ToastContext"
 import { useAuth } from "../../context/AuthContext"
-import { fmtDateTime, levelName, statusName } from "../../utils/format"
+import { daysLeftText, fmtDateTime, levelName, statusName } from "../../utils/format"
 import { useMeta } from "../../context/MetaContext"
 import { issueHighlights, issueLocation, loadAllReviewIssues, reportBlockReason, passBlockReason, sameId } from "../../utils/review"
 import { ModalLoading } from "../../components/common/Modal"
@@ -355,6 +354,8 @@ export default function ReviewWorkspacePage() {
   )
 
   const canWriteDecision = !snapshotMode && (sub.can?.review || sub.can?.file)
+  const reportReason = !snapshotMode && reportBlockReason(sub)
+  const decisionReason = canWriteDecision && passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading)
   const decisionLink = { to: { search, hash: "#review-decision" }, state, replace: true, preventScrollReset: true, onClick: () => focusReviewTarget(decisionSection.current) }
   return (
     <div className="review-workspace">
@@ -364,7 +365,6 @@ export default function ReviewWorkspacePage() {
         extra={(
           <>
             <Link className="btn btn-ghost btn-sm" to={{ pathname: "/review/tasks", search: queueSearch }}>{activeRole?.role === "ORG_ADMIN" ? "返回备案待办" : "返回审核待办"}</Link>
-            <DemoBadge show={sub.archive?.is_demo || sub.is_demo} />
             <ActionPopover>
             {!snapshotMode && sub.can?.ai_check && !needsAiCheck && (
               <button type="button" className="btn btn-outline btn-sm" disabled={aiBusy || ["QUEUED", "RUNNING"].includes(sub.ai_status)} onClick={startAiCheck}>{aiBusy ? "发起中…" : ["QUEUED", "RUNNING"].includes(sub.ai_status) ? "AI 检查中…" : sub.ai_status === "FAILED" ? "重新 AI 审核" : "AI 审核"}</button>
@@ -376,10 +376,18 @@ export default function ReviewWorkspacePage() {
           </>
         )}
       >
-        {sub.archive?.student_no} · {sub.archive?.branch_name} · 第 {sub.round_no} 轮<span className="mt-1 block">当前环节：{statusName(meta, sub.status)}</span>
+        <span className="review-workspace-meta">
+          {[sub.archive?.student_no, sub.archive?.branch_name, `第 ${sub.round_no} 轮`].filter(Boolean).join(" · ")}
+          <span className="review-workspace-stage">{statusName(meta, sub.status)}</span>
+          {sub.days_left != null && <span className={sub.days_left <= 0 ? "font-semibold text-error" : undefined}>{daysLeftText(sub.days_left)}</span>}
+        </span>
       </PageHeader>
-      {canWriteDecision && <div className="surface-card mb-3 flex flex-wrap items-center justify-between gap-3 p-3 text-sm" role="status">
-        <div><p className="mb-1 text-xs text-base-content/60">关键问题须核实处理，未处理时不能通过或备案；确认问题不代表必须退回。</p><p>{passBlockReason(sub, issueReq.data?.items || [], !!issueReq.data && !issueReq.loading && !issueReq.error && !subReq.loading) || "报告与问题处置已满足前端办理条件，请核对原文后填写结论。"}</p></div><Link className="btn btn-outline btn-sm shrink-0" {...decisionLink}>{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</Link>
+      {(canWriteDecision || reportReason) && <div className="surface-card workbench-status mb-4" data-attention={!!(decisionReason || reportReason)}>
+        <p role="status">{decisionReason || reportReason || "请核对原文并填写结论。"}</p>
+        <div className="workbench-status-actions">
+          {needsAiCheck && <button type="button" className="btn btn-outline btn-sm" disabled={aiBusy} onClick={startAiCheck}>{aiBusy ? "发起中…" : "开始自动核对"}</button>}
+          {canWriteDecision && <Link className={`btn ${decisionReason ? "btn-outline" : "btn-primary"} btn-sm`} {...decisionLink}>{activeRole?.role === "ORG_ADMIN" ? "填写备案结论" : "填写审核结论"}</Link>}
+        </div>
       </div>}
       {showPreviousOpinion && <section aria-label="上一环节意见" className="surface-card mb-3 p-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -400,11 +408,10 @@ export default function ReviewWorkspacePage() {
         <span>报告 #{reportId} 快照：问题、完整性与结论取自该次报告；审核决定仍以最新报告为准。</span>
         <button type="button" className="btn btn-ghost btn-xs" onClick={backToLatestReport}>返回最新报告</button>
       </div>}
-      {!snapshotMode && reportBlockReason(sub) && <div className="mb-4 flex flex-wrap items-center gap-3 text-sm text-warning" role="status"><p>{reportBlockReason(sub)}</p>{needsAiCheck && <button type="button" className="btn btn-outline btn-sm" disabled={aiBusy} onClick={startAiCheck}>{aiBusy ? "发起中…" : "开始自动核对"}</button>}</div>}
       {noticeId && <div className="surface-card mb-3 p-3 text-sm">已生成并发送整改通知。<Link className="link ml-2" to={`/notices?notice=${noticeId}`}>查看整改通知</Link></div>}
       <div className="review-grid">
-        <section ref={previewSection} id="review-materials" tabIndex={-1} aria-labelledby="review-materials-heading" className="surface-card p-4 review-preview">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section ref={previewSection} id="review-materials" tabIndex={-1} aria-labelledby="review-materials-heading" className="surface-card review-preview">
+          <div className="review-preview-heading">
             <h2 id="review-materials-heading" className="text-base font-semibold">材料原文</h2>
             <div className="flex flex-wrap items-center gap-1">
               {previewOpen && <button type="button" className="btn btn-ghost btn-xs" onClick={returnToReview}>{activeIssue ? "返回当前问题" : "返回核对区"}</button>}
@@ -418,7 +425,7 @@ export default function ReviewWorkspacePage() {
             </div>
           </div>
           {locationNote && <p className="mt-2 text-xs text-warning" role="status">{locationNote}</p>}
-          <div id="review-preview-content" className={`review-preview-content mt-3 ${previewOpen ? "" : "is-collapsed"}`}>
+          <div id="review-preview-content" className={`review-preview-content ${previewOpen ? "" : "is-collapsed"}`}>
           {materials.length > 0 && <select aria-label="选择预览材料" className="select select-bordered select-sm review-material-select" value={currentMat?.id || ""} onChange={(event) => { const material = materials.find((item) => sameId(item.id, event.target.value)); if (!material) return; locateSequence.current += 1; setMaterialSelection({ materialId: material.id, versionId: material.current_version_id }); setActiveIssueId(null); clearIssueFocus(); setTimelineHighlight(null); setLocationNote(""); setPage(1) }}>
             {materials.map((material) => <option key={material.id} value={material.id}>{material.title || material.type_name}{material.open_issue_count ? ` · ${material.open_issue_count} 个问题` : ""}</option>)}
           </select>}

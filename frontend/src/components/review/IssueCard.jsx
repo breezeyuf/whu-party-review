@@ -2,7 +2,7 @@ import { useState } from "react"
 import { SeverityBadge } from "../common/Badges"
 
 import { useMeta } from "../../context/MetaContext"
-import { categoryName, reviewStatusName } from "../../utils/format"
+import { reviewStatusName } from "../../utils/format"
 import { issuePresentation } from "../../utils/issuePresentation"
 
 export default function IssueCard({ issue, active, onSelect, activeLink, actions, footer }) {
@@ -10,7 +10,7 @@ export default function IssueCard({ issue, active, onSelect, activeLink, actions
   const meta = useMeta()
   const display = issuePresentation(issue, meta.time_nodes || [])
   const status = issue.resolution === "RESOLVED" ? "已解决" : issue.review_status === "REJECTED" ? "已驳回" : reviewStatusName(meta, issue.review_status)
-  const notes = [categoryName(meta, issue.category), status,
+  const notes = [issue.review_status === "PENDING" && issue.resolution !== "RESOLVED" ? "" : status,
     issue.resolution === "UNRESOLVED" && issue.review_status !== "REJECTED" ? "复核后仍存在" : "",
     issue.needs_human_judgement ? "需人工核实" : "", issue.is_new_in_recheck ? "本轮新增" : ""].filter(Boolean)
   return (
@@ -20,7 +20,7 @@ export default function IssueCard({ issue, active, onSelect, activeLink, actions
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <SeverityBadge code={issue.severity} />
-        <span className="text-xs leading-relaxed text-base-content/60">{notes.join(" · ")}</span>
+        {notes.length > 0 && <span className="text-xs leading-relaxed text-base-content/60">{notes.join(" · ")}</span>}
       </div>
       {onSelect ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">

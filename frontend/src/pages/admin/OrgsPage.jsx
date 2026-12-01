@@ -19,7 +19,6 @@ function Node({ node, depth, onEdit, onAdd, onRemove, canEdit, canDelete }) {
         <span className="text-sm">{node.name}</span>
         <span className="badge badge-ghost badge-xs">{ORG_TYPE_NAME[node.org_type] || node.org_type}</span>
         {!node.is_active && <span className="badge badge-outline badge-xs">停用</span>}
-        {node.is_demo && <span className="badge badge-outline badge-xs">演示</span>}
         {canEdit && <button type="button" className="btn btn-ghost btn-xs" onClick={() => onEdit(node)}>编辑</button>}
         {canEdit && node.org_type !== "BRANCH" && <button type="button" className="btn btn-ghost btn-xs" onClick={() => onAdd(node)}>下级</button>}
         {canDelete && <button type="button" className="btn btn-ghost btn-xs text-error" onClick={() => onRemove(node)}>删除</button>}
