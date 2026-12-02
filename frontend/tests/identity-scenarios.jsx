@@ -8,6 +8,7 @@ import { api, tokenStore } from "../src/api/client"
 import { appRoutes } from "../src/routes"
 import { FALLBACK_META } from "../src/utils/constants"
 import { roleKey } from "../src/utils/identity"
+import { clearWorkflowRecovery, pendingWorkflowRecovery, rememberExpiredWorkflow, rememberWorkflowIdentity } from "../src/utils/workflowRecovery"
 
 const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 const flush = () => act(async () => { await pause(); await pause() })
@@ -29,25 +30,35 @@ async function cleanup() {
   router?.dispose()
   tokenStore.clear()
 }
-async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login", session = false, selected = "", passwordChange = false, failMe, failLogin = false } = {}) {
+async function mount({ roles = [{ role: "STUDENT", org_id: 2 }], path = "/login", session = false, selected = "", passwordChange = false, failMe, failLogin = false, authMode = "demo", failLogout = false, beforeRender } = {}) {
   await cleanup()
   requests = []
-  if (session) tokenStore.setTokens("identity-test", "identity-refresh")
+  let authenticated = session
   tokenStore.setRole(selected)
+  beforeRender?.()
   api.defaults.adapter = async (config) => {
     requests.push({ url: config.url, method: config.method, role: config.headers["X-Active-Role"] })
     let data
     if (config.url === "/auth/login") {
       if (failLogin) throw new Error("账号或密码错误")
-      data = { access_token: "identity-test", refresh_token: "identity-refresh", user: { roles }, must_change_password: passwordChange }
-    } else if (config.url === "/auth/me") {
+      authenticated = true
+      data = { user: { roles }, must_change_password: passwordChange }
+    } else if (config.url === "/auth/config") data = { mode: authMode }
+    else if (config.url === "/auth/me") {
+      if (!authenticated) throw new Error("未登录")
       if (failMe?.(config)) throw new Error("身份验证服务暂不可用")
       const active = roles.find((role) => roleKey(role) === config.headers["X-Active-Role"]) || roles[0]
-      data = { id: 77, username: "test", real_name: "身份测试用户", org_name: "测试组织", roles, active_role: active, must_change_password: passwordChange }
-    } else if (config.url === "/auth/demo-accounts" || config.url === "/auth/logout") data = []
+      data = { auth_mode: authMode, id: 77, username: "test", real_name: "身份测试用户", org_name: "测试组织", roles, active_role: active, must_change_password: passwordChange }
+    } else if (config.url === "/auth/logout") {
+      if (failLogout) throw new Error("退出服务暂不可用")
+      authenticated = false; data = {}
+    } else if (config.url === "/auth/demo-accounts") data = []
     else if (config.url === "/meta") data = FALLBACK_META
     else if (config.url === "/messages/unread-count") data = { count: 0 }
+    else if (config.url === "/settings") data = { ai: { model: "旧配置" } }
+    else if (config.url === "/settings/retention/materials") data = { items: [], total: 0 }
     else if (config.url === "/dashboard") data = { role: auth.activeRole.role, archive_id: null, todo: { to_review: 3 } }
+    else if (config.url === "/my/archive") data = null
     else throw new Error(`不应加载此接口：${config.url}`)
     return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, message: "ok", data } }
   }
@@ -176,13 +187,13 @@ export async function runIdentityScenarios() {
   await test("重新登录清除上一个账号的角色头，按新账号的真实身份进入", async () => {
     await mount({ selected: "SYS_ADMIN@1" }); await login()
     assert.equal(router.state.location.pathname, "/student")
-    assert.equal(requests.find((r) => r.url === "/auth/me").role, undefined)
+    assert.equal(requests.filter((r) => r.url === "/auth/me").at(-1).role, undefined)
     assert.equal(tokenStore.role, "STUDENT@2")
   })
   await test("登录后的身份查询失败不残留令牌或半登录状态", async () => {
     await mount({ failMe: () => true }); await login()
     assert.equal(router.state.location.pathname, "/login")
-    assert.equal(tokenStore.access, "")
+    assert.equal(tokenStore.role, "")
     assert.equal(tokenStore.role, "")
     assert.equal(auth.user, null)
     assert.match(text(), /身份验证服务暂不可用/)
@@ -198,6 +209,7 @@ export async function runIdentityScenarios() {
   await test("退出后重新登录另一身份，不残留前一个身份的页面和菜单", async () => {
     await mount({ roles: [{ role: "SYS_ADMIN", org_id: 1 }], session: true })
     assert.match(nav(), /组织与系统管理/)
+    await click(document.querySelector('button[aria-label="个人菜单"]'))
     await click(button("退出登录"))
     assert.equal(router.state.location.pathname, "/login")
     assert.equal(document.querySelector('nav[aria-label="主要导航"]'), null)
@@ -205,6 +217,76 @@ export async function runIdentityScenarios() {
     await mount(); await login()
     assert.doesNotMatch(nav(), /用户管理|系统配置/)
     assert.equal(router.state.location.pathname, "/student")
+  })
+  await test("统一认证登录页仅显示学校入口，不显示本地密码或演示账号", async () => {
+    await mount({ authMode: "sso" })
+    assert.equal(document.querySelector('input[type="password"]'), null)
+    assert.equal(document.querySelector('a[href="/api/auth/sso/start"]')?.textContent, "学校统一身份认证")
+    assert.ok(!requests.some((r) => r.url === "/auth/demo-accounts"))
+  })
+  await test("统一认证选回原身份才恢复原路径，换身份或账号不会恢复", async () => {
+    const student = { role: "STUDENT", org_id: 2 }
+    const reviewer = { role: "BRANCH_REVIEWER", org_id: 3 }
+    const location = { pathname: "/my/rectification", search: "?notice=11&issue_id=7", hash: "#issue-7" }
+    const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage")
+    Object.defineProperty(globalThis, "sessionStorage", { value: window.sessionStorage, configurable: true })
+    try {
+      for (const [account, selection] of [[77, "学生"], [77, "支部审核员"], [99, "学生"]]) {
+        await mount({ roles: [student, reviewer], authMode: "cas", session: true, beforeRender: () => {
+          clearWorkflowRecovery()
+          rememberWorkflowIdentity(account, roleKey(student))
+          rememberExpiredWorkflow(location, "get")
+        } })
+        assert.equal(router.state.location.pathname, "/choose-identity")
+        assert.equal(Boolean(pendingWorkflowRecovery()), account === 77)
+        await click([...document.querySelectorAll(".identity-choice")].find(node => node.textContent.includes(selection)))
+        const resumed = account === 77 && selection === "学生"
+        assert.equal(router.state.location.pathname, resumed ? location.pathname : selection === "学生" ? "/student" : "/review")
+        if (resumed) {
+          assert.equal(router.state.location.search, location.search)
+          assert.equal(router.state.location.hash, location.hash)
+        }
+        assert.equal(pendingWorkflowRecovery(), null)
+      }
+    } finally {
+      clearWorkflowRecovery({ forgetIdentity: true })
+      if (previousStorage) Object.defineProperty(globalThis, "sessionStorage", previousStorage)
+      else delete globalThis.sessionStorage
+    }
+  })
+  await test("统一认证个人中心隐藏本地改密入口", async () => {
+    await mount({ authMode: "sso", session: true, path: "/profile" })
+    assert.equal(router.state.location.pathname, "/profile")
+    assert.equal(document.querySelector('input[type="password"]'), null)
+  })
+  await test("配置有草稿时取消退出保留会话，确认后才调用退出", async () => {
+    const admin = { role: "SYS_ADMIN", org_id: 1 }
+    await mount({ roles: [admin], path: "/admin/settings", session: true })
+    const model = document.querySelector('[aria-label="模型名"]')
+    await fill(model, "未保存的演示模型")
+    await click(document.querySelector('button[aria-label="个人菜单"]'))
+    await click(button("退出登录"))
+    assert.match(text(), /配置尚未保存/)
+    assert.equal(requests.some(request => request.url === "/auth/logout"), false)
+    await click(button("取消"))
+    assert.equal(router.state.location.pathname, "/admin/settings")
+    assert.equal(model.value, "未保存的演示模型")
+    assert.ok(auth.user)
+    assert.equal(requests.some(request => request.url === "/auth/logout"), false)
+    const opener = document.querySelector('button[aria-label="个人菜单"]')
+    if (opener.getAttribute("aria-expanded") !== "true") await click(opener)
+    await click(button("退出登录"))
+    await click(button("放弃修改并离开"))
+    assert.equal(router.state.location.pathname, "/login")
+    assert.equal(requests.filter(request => request.url === "/auth/logout").length, 1)
+  })
+  await test("退出失败保留会话并提示重试", async () => {
+    await mount({ session: true, failLogout: true })
+    await click(document.querySelector('button[aria-label="个人菜单"]'))
+    await click(button("退出登录"))
+    assert.ok(auth.user)
+    assert.notEqual(router.state.location.pathname, "/login")
+    assert.match(text(), /退出服务暂不可用/)
   })
   await cleanup()
   return results

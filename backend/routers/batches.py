@@ -119,7 +119,7 @@ def _pair_dict(p: CrossReviewPair) -> dict:
         "id": p.id, "college_id": p.college_id,
         "target_branch": {"id": p.target_branch.id, "name": p.target_branch.name} if p.target_branch else None,
         "reviewer_branch": {"id": p.reviewer_branch.id, "name": p.reviewer_branch.name} if p.reviewer_branch else None,
-        "reviewer_user": {"id": ru.id, "real_name": ru.real_name} if ru else None,
+        "reviewer_user": {"id": ru.id, "real_name": ru.real_name, "is_active": ru.is_active} if ru else None,
     }
 
 

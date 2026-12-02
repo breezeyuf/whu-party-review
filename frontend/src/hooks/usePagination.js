@@ -8,7 +8,13 @@ export function usePagination(defaults = {}) {
   const query = useMemo(() => {
     const out = { page: 1, page_size: 20, ...defaultsRef.current }
     params.forEach((value, key) => {
-      if (value !== "") out[key] = key === "page" || key === "page_size" ? Number(value) : value
+      if (!value) return
+      if (key === "page" || key === "page_size") {
+        const number = Number(value)
+        if (/^\d+$/.test(value) && Number.isSafeInteger(number) && number > 0) {
+          out[key] = Math.min(key === "page_size" ? 200 : 100000, number)
+        }
+      } else out[key] = value
     })
     return out
   }, [params])

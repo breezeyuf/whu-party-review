@@ -1,3 +1,4 @@
+import { uiLabel } from "../../utils/interfaceLabels"
 import { saveBlob } from "../../api/client"
 import { exportNotice } from "../../api/notices"
 import { useState } from "react"
@@ -5,6 +6,7 @@ import { SeverityBadge } from "../common/Badges"
 
 export default function NoticePreview({ notice }) {
   const [busy, setBusy] = useState("")
+  const [error, setError] = useState("")
   if (!notice) return <p className="text-sm text-base-content/50">选择一条通知查看。</p>
   const content = notice.content || {}
   const items = content.items || []
@@ -12,9 +14,12 @@ export default function NoticePreview({ notice }) {
 
   const download = async (format) => {
     setBusy(format)
+    setError("")
     try {
       const file = await exportNotice(notice.id, format)
       saveBlob(file)
+    } catch (failure) {
+      setError(failure.message || "导出失败，请重试。")
     } finally {
       setBusy("")
     }
@@ -27,7 +32,7 @@ export default function NoticePreview({ notice }) {
         <p className="mt-1 text-xs text-base-content/55">
           {content.student?.name} · {content.student?.student_no} · {content.student?.branch} · {content.stage}
         </p>
-        <p className="text-xs text-base-content/55">截止日期 {notice.deadline || "—"} · {notice.status}</p>
+        <p className="text-xs text-base-content/55">截止日期 {notice.deadline || "—"} · {uiLabel(notice.status)}</p>
       </header>
       {content.intro && <p className="mt-3 text-sm">{content.intro}</p>}
       <ol className="mt-3 space-y-3">
@@ -35,7 +40,7 @@ export default function NoticePreview({ notice }) {
           <li key={it.no || it.issue_id} className="text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="mono text-xs">{it.no}.</span>
-              <SeverityBadge code={it.severity === "阻断" ? "BLOCK" : it.severity === "警告" ? "WARN" : it.severity} />
+              <SeverityBadge code={["阻断", "关键问题"].includes(it.severity) ? "BLOCK" : it.severity === "警告" ? "WARN" : it.severity} />
               <span>{it.material}</span>
               <span className="text-xs text-base-content/50">{it.location}</span>
             </div>
@@ -54,6 +59,7 @@ export default function NoticePreview({ notice }) {
         </div>
       )}
       {content.note && <p className="mt-3 whitespace-pre-wrap text-sm">审核意见：{content.note}</p>}
+      {error && <p className="mt-3 text-sm text-error" role="alert">{error}</p>}
       <div className="mt-4 flex gap-2">
         <button type="button" className="btn btn-outline btn-sm" disabled={!!busy} onClick={() => download("pdf")}>{busy === "pdf" ? "导出中" : "导出 PDF"}</button>
         <button type="button" className="btn btn-ghost btn-sm" disabled={!!busy} onClick={() => download("docx")}>{busy === "docx" ? "导出中" : "导出 Word"}</button>

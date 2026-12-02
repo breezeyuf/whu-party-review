@@ -8,16 +8,19 @@ from errors import conflict, forbidden, unprocessable
 from models import (
     AiReport,
     Archive,
+    CrossReviewPair,
     Issue,
     Material,
     MaterialVersion,
     ReviewRecord,
     Submission,
+    User,
+    UserRole,
 )
-from services.messages import notify_role_users, send_message
+from services.messages import send_message
 from services.notices import create_rectification_notice
 from services.timeline import lock_stage_nodes
-from utils import STATUS_BY_RETURN_LEVEL, now, stage_name
+from utils import STATUS_BY_RETURN_LEVEL, STATUS_NAMES, now, stage_name
 
 # 通过前校验的唯一口径：有效（is_active）、severity=BLOCK 且 review_status 在此集合内的问题
 # 视为未处理。单份通过、批量通过、组织部备案都只调用 ensure_passable()，改口径只改这里。
@@ -55,6 +58,12 @@ def report_is_stale(db: Session, sub: Submission, report: Optional[AiReport]) ->
             ParseResult.version_id.in_(version_ids), ParseResult.updated_at > report.finished_at,
         ).first():
             return True
+    from ai.date_evidence import POLICY_VERSION
+    if sub.status != 'FILED' and (report.timeline_snapshot or {}).get('date_evidence_policy') != POLICY_VERSION:
+        from services.timeline import node_map_for_archive
+        nodes = node_map_for_archive(db, sub.archive_id)
+        if any(source.get('usable') is False for node in nodes.values() for source in node.get('sources') or []):
+            return True
     return False
 
 
@@ -80,6 +89,36 @@ def add_record(db, sub, actor, level, action, from_s, to_s, comment=None, issue_
     db.add(rec)
     db.flush()
     return rec
+
+
+def _notify_submission_reviewers(db: Session, sub: Submission, title: str, content: str = "") -> None:
+    if sub.status == "CROSS_REVIEW":
+        pair = db.query(CrossReviewPair).filter(
+            CrossReviewPair.batch_id == sub.batch_id,
+            CrossReviewPair.target_branch_id == sub.branch_id,
+        ).first()
+        if not pair or pair.reviewer_branch_id == sub.branch_id:
+            return
+        role, org_id = "CROSS_REVIEWER", pair.reviewer_branch_id
+    else:
+        pair = None
+        role, org_id = {
+            "BRANCH_REVIEW": ("BRANCH_REVIEWER", sub.branch_id),
+            "COLLEGE_REVIEW": ("COLLEGE_REVIEWER", sub.college_id),
+            "ORG_FILING": ("ORG_ADMIN", None),
+        }.get(sub.status, (None, None))
+        if not role or (org_id is None and role != "ORG_ADMIN"):
+            return
+
+    recipients = db.query(UserRole.user_id).join(User, User.id == UserRole.user_id).filter(
+        UserRole.role == role, User.is_active.is_(True),
+    )
+    if org_id is not None:
+        recipients = recipients.filter(UserRole.org_id == org_id)
+    if pair and pair.reviewer_user_id is not None:
+        recipients = recipients.filter(UserRole.user_id == pair.reviewer_user_id)
+    for (user_id,) in recipients.distinct():
+        send_message(db, user_id, "TASK", title, content, "submission", sub.id)
 
 
 def submit_package(db: Session, sub: Submission, actor, comment: Optional[str] = None) -> dict:
@@ -108,7 +147,8 @@ def submit_package(db: Session, sub: Submission, actor, comment: Optional[str] =
             .all()
         )
         msg = "存在未回复的已确认问题"
-    pending = [iss.id for iss in candidates if not iss.response_type]
+    from services.issues import needs_student_response
+    pending = [iss.id for iss in candidates if needs_student_response(iss, sub)]
     if pending:
         raise conflict(msg, code=40902, data={"issue_ids": pending})
     from_s = sub.status
@@ -122,7 +162,8 @@ def submit_package(db: Session, sub: Submission, actor, comment: Optional[str] =
         sub.return_level = None
         from services.materials import enqueue_job
         job = enqueue_job(db, "AI_CHECK", actor.id, "submission", sub.id,
-                          {"submission_id": sub.id, "trigger_type": "RECHECK", "use_llm": True})
+                          {"submission_id": sub.id, "trigger_type": "RECHECK", "use_llm": True,
+                           "actor_role": actor.role, "actor_org_id": actor.org_id})
         sub.ai_status = "QUEUED"
         sub.ai_job_id = job.id
         recheck_job_id = job.id
@@ -135,11 +176,13 @@ def submit_package(db: Session, sub: Submission, actor, comment: Optional[str] =
     sub.level_entered_at = now()
     freeze_versions(db, sub, True)
     rec = add_record(db, sub, actor, "SELF", action, from_s, to_s, comment)
-    notify_role_users(
-        db, "BRANCH_REVIEWER", sub.branch_id, msg_type="TASK",
-        title=f"{sub.archive.real_name} 已提交{stage_name(db, sub.stage_code)}材料",
-        content=comment or "", link_type="submission", link_id=sub.id,
-    )
+    if recheck_job_id:
+        job.params = {**job.params, "resubmit_record_id": rec.id}
+    if to_s == "CROSS_REVIEW":
+        title = f"{sub.archive.real_name} 已重新提交材料"
+    else:
+        title = f"{sub.archive.real_name} 已提交{stage_name(db, sub.stage_code)}材料"
+    _notify_submission_reviewers(db, sub, title, comment or "")
     return {"submission": sub, "review_record_id": rec.id, "recheck_job_id": recheck_job_id}
 
 
@@ -202,7 +245,6 @@ def review_package(db: Session, sub: Submission, actor, level: str, decision: st
         ensure_passable(db, sub, report)
         from_s = sub.status
         if sub.status == "BRANCH_REVIEW":
-            from models import CrossReviewPair
             pair = (
                 db.query(CrossReviewPair)
                 .filter(CrossReviewPair.batch_id == sub.batch_id, CrossReviewPair.target_branch_id == sub.branch_id)
@@ -216,8 +258,10 @@ def review_package(db: Session, sub: Submission, actor, level: str, decision: st
         sub.status = to_s
         sub.level_entered_at = now()
         rec = add_record(db, sub, actor, level, "PASS", from_s, to_s, comment, is_batch=is_batch, report_id=report_id)
-        send_message(db, sub.archive.student_user_id, "PASSED", f"{stage_name(db, sub.stage_code)}已通过{level}审核",
+        stage = stage_name(db, sub.stage_code)
+        send_message(db, sub.archive.student_user_id, "PASSED", f"{stage}已通过{STATUS_NAMES[from_s]}",
                      comment or "", "submission", sub.id)
+        _notify_submission_reviewers(db, sub, f"{sub.archive.real_name}（{sub.archive.student_no}） · {stage}材料待{STATUS_NAMES[to_s]}")
         return {"submission": sub, "review_record_id": rec.id, "notice_id": None}
     # return
     ids = issue_ids or []
@@ -310,9 +354,9 @@ def can_actions(db, sub: Submission, actor) -> dict:
     review = can_review(sub, actor, db)
     return {
         "upload": (owner and st in ("DRAFT", "RETURNED")) or (actor.role == "BRANCH_REVIEWER" and st in ("DRAFT", "RETURNED")),
-        "self_check": owner and st in ("DRAFT", "RETURNED"),
+        "self_check": owner and st == "DRAFT",
         "submit": owner and st in ("DRAFT", "RETURNED"),
-        "ai_check": review or ((owner or actor.role == "BRANCH_REVIEWER") and st in ("DRAFT", "RETURNED")),
+        "ai_check": review or ((owner or actor.role == "BRANCH_REVIEWER") and st == "DRAFT"),
         "handover": review and bool(sub.latest_report_id) and bool(
             (report := _latest_report(db, sub)) and report.handover_status == "REQUIRED"
         ),

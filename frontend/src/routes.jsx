@@ -13,6 +13,7 @@ import { lazyWithRetry } from "./utils/lazyLoad"
 const LoginPage = lazyWithRetry(() => import("./pages/LoginPage"))
 const ChooseIdentityPage = lazyWithRetry(() => import("./pages/ChooseIdentityPage"))
 const ChangePasswordPage = lazyWithRetry(() => import("./pages/ChangePasswordPage"))
+const SignOutPage = lazyWithRetry(() => import("./pages/SignOutPage"))
 // 外壳内的页面经外壳块里的导入清单加载，见 components/layout/shellModule.js
 const DashboardPage = shellPage("DashboardPage")
 const MessagesPage = shellPage("MessagesPage")
@@ -56,7 +57,7 @@ function RequireAuth() {
   const { user, ready } = useAuth()
   const loc = useLocation()
   // 已有会话正在校验身份时，同时下载登录后的外壳
-  useEffect(() => { if (!ready && tokenStore.access) preloadShell() }, [ready])
+  useEffect(() => { if (!ready) preloadShell() }, [ready])
   if (!ready) return <Loading />
   if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />
   if (user.must_change_password && loc.pathname !== "/change-password") {
@@ -194,6 +195,7 @@ export const appRoutes = [{
       element: <RequireAuth />,
       children: [
         { path: "/change-password", element: <Gate><ChangePasswordPage /></Gate> },
+        { path: "/sign-out", element: <Gate><SignOutPage /></Gate> },
         { path: "/choose-identity", element: <Gate><ChooseIdentityPage /></Gate> },
         {
           element: <RequireIdentity />,

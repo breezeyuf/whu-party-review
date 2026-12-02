@@ -20,6 +20,28 @@ export function nodePayload(form) {
   return body
 }
 
+export function parseElementTemplate(text) {
+  let elements
+  try { elements = JSON.parse(text?.trim() || "[]") }
+  catch { throw new Error("内容要素模板须为有效的 JSON 数组。") }
+  if (!Array.isArray(elements)) throw new Error("内容要素模板须为 JSON 数组。")
+  elements.forEach((element, index) => {
+    const prefix = `内容要素第 ${index + 1} 项`
+    const textValue = (value) => typeof value === "string" && value.trim()
+    if (!element || typeof element !== "object" || Array.isArray(element) || !textValue(element.name || element.key)) {
+      throw new Error(`${prefix}须为对象，并填写名称（name）或编码（key）。`)
+    }
+    if (element.required !== undefined && typeof element.required !== "boolean") throw new Error(`${prefix}的 required 须为 true 或 false。`)
+    if (element.keywords != null && (!Array.isArray(element.keywords) || element.keywords.some((word) => !textValue(word)))) {
+      throw new Error(`${prefix}的 keywords 须为非空词语组成的数组。`)
+    }
+    if (element.required && !element.keywords?.length && !textValue(element.name)) {
+      throw new Error(`${prefix}为必需项，请填写名称或至少一个匹配关键词。`)
+    }
+  })
+  return elements
+}
+
 export function trialOverrides(text) {
   const value = jsonObject(text, "临时规则参数")
   if (Object.keys(value).some((key) => !["time_rules", "check_rules"].includes(key))) throw new Error("临时参数只支持 time_rules 与 check_rules")

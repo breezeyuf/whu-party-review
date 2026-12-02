@@ -4,7 +4,7 @@ import PageHeader from "../../components/layout/PageHeader"
 import StageProgress from "../../components/archive/StageProgress"
 import TimelineView from "../../components/archive/TimelineView"
 import ReviewTrail from "../../components/review/ReviewTrail"
-import { DemoBadge, StatusBadge } from "../../components/common/Badges"
+import { StatusBadge } from "../../components/common/Badges"
 import { Loading, ErrorState } from "../../components/common/States"
 import { ModalLoading } from "../../components/common/Modal"
 import { lazyWithRetry, whenIdle } from "../../utils/lazyLoad"
@@ -48,7 +48,7 @@ export default function ArchiveDetailPage() {
       <PageHeader
         title={a.real_name || a.student?.real_name || "发展档案"}
         crumbs={[{ label: "发展档案", to: "/archives" }, { label: "详情" }]}
-        extra={<><DemoBadge show={a.is_demo} /><StatusBadge code={a.status} /></>}
+        extra={<StatusBadge code={a.status} />}
       >
         {a.student_no} · {a.branch_name || a.branch?.name} · {a.batch_name || a.batch?.name}
       </PageHeader>

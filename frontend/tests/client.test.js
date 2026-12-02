@@ -3,6 +3,8 @@ import { beforeEach, test } from "node:test"
 import { AxiosError } from "axios"
 import { api, tokenStore } from "../src/api/client.js"
 
+import { rememberWorkflowIdentity, pendingWorkflowRecovery, clearWorkflowRecovery } from "../src/utils/workflowRecovery.js"
+
 const storage = new Map()
 const redirects = []
 globalThis.localStorage = {
@@ -22,63 +24,63 @@ function failure(config, status, message = "失败") {
 beforeEach(() => {
   storage.clear()
   redirects.length = 0
-  tokenStore.setTokens("old", "refresh")
+  tokenStore.setRole("STUDENT@2")
 })
 
-test("concurrent expired requests share one refresh and replay with the new token", async () => {
-  let refreshCount = 0
+test("cookie requests send no readable credentials and clear legacy tokens", async () => {
+  storage.set("prw_access", "legacy-access")
+  storage.set("prw_refresh", "legacy-refresh")
   api.defaults.adapter = async (config) => {
-    if (config.url === "/auth/refresh") {
-      refreshCount += 1
-      await delay(10)
-      return success(config, { access_token: "new", refresh_token: "new-refresh" })
-    }
-    if (config.headers.Authorization === "Bearer old") return failure(config, 401)
-    return success(config, config.url)
+    assert.equal(config.withCredentials, true)
+    assert.equal(config.headers.Authorization, undefined)
+    assert.equal(config.headers["X-Requested-With"], "party-review")
+    assert.equal(config.headers["X-Active-Role"], "STUDENT@2")
+    return success(config, { ok: true })
   }
-  assert.deepEqual(await Promise.all([api.get("/one"), api.get("/two")]), ["/one", "/two"])
-  assert.equal(refreshCount, 1)
-  assert.equal(tokenStore.access, "new")
+  assert.deepEqual(await api.post("/materials", {}), { ok: true })
+  assert.equal(storage.has("prw_access"), false)
+  assert.equal(storage.has("prw_refresh"), false)
 })
 
-test("a business failure after a successful refresh keeps the valid session", async () => {
-  api.defaults.adapter = async (config) => {
-    if (config.url === "/auth/refresh") return success(config, { access_token: "new", refresh_token: "new-refresh" })
-    return failure(config, config._retry ? 500 : 401)
-  }
-  await assert.rejects(api.get("/server-failure"), { status: 500 })
-  assert.equal(tokenStore.access, "new")
-  assert.equal(redirects.length, 0)
-})
-
-test("late responses from the old token reuse the refreshed session", async () => {
-  let refreshCount = 0
-  api.defaults.adapter = async (config) => {
-    if (config.url === "/auth/refresh") {
-      refreshCount += 1
-      return success(config, { access_token: "new", refresh_token: "new-refresh" })
-    }
-    if (config.headers.Authorization === "Bearer old") {
-      await delay(config.url === "/late" ? 30 : 0)
-      return failure(config, 401)
-    }
-    return success(config, config.url)
-  }
-  assert.deepEqual(await Promise.all([api.get("/early"), api.get("/late")]), ["/early", "/late"])
-  assert.equal(refreshCount, 1)
-})
-
-test("a failed refresh releases all waiting requests", async () => {
-  let refreshCount = 0
-  api.defaults.adapter = async (config) => {
-    if (config.url === "/auth/refresh") { refreshCount += 1; await delay(10) }
-    return failure(config, 401)
-  }
-  const result = await Promise.allSettled([api.get("/one"), api.get("/two")])
-  assert.ok(result.every((item) => item.status === "rejected"))
-  assert.equal(refreshCount, 1)
-  assert.equal(tokenStore.access, "")
+test("expired cookie requests redirect once without refresh or replay", async () => {
+  const urls = []
+  api.defaults.adapter = async (config) => { urls.push(config.url); return failure(config, 401) }
+  const results = await Promise.allSettled([api.get("/one"), api.get("/two")])
+  assert.ok(results.every((item) => item.status === "rejected"))
+  assert.deepEqual(urls, ["/one", "/two"])
   assert.deepEqual(redirects, ["/login"])
+  assert.equal(tokenStore.role, "")
+})
+
+test("a timed-out write remembers its local route and account without replay", async () => {
+  const session = new Map()
+  const savedLocation = globalThis.location
+  globalThis.sessionStorage = { getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) }
+  globalThis.location = { pathname: "/review/submissions/12", search: "?issue_id=9", hash: "#review-decision", assign: url => redirects.push(url) }
+  const requests = []
+  try {
+    rememberWorkflowIdentity(7, "BRANCH_REVIEWER@2")
+    api.defaults.adapter = async config => success(config, {})
+    await api.get("/auth/me")
+    api.defaults.adapter = async config => { requests.push(config.method); return failure(config, 401) }
+    await assert.rejects(api.post("/submissions/12/review", {}), { status: 401 })
+    assert.deepEqual(requests, ["post"])
+    assert.deepEqual(redirects, ["/login"])
+    assert.deepEqual(pendingWorkflowRecovery(), {
+      userId: "7", role: "BRANCH_REVIEWER@2", path: "/review/submissions/12?issue_id=9#review-decision", writing: true,
+    })
+    clearWorkflowRecovery({ forgetIdentity: true })
+    assert.equal(session.size, 0)
+  } finally {
+    globalThis.location = savedLocation
+    delete globalThis.sessionStorage
+  }
+})
+
+test("anonymous session bootstrap does not force navigation", async () => {
+  api.defaults.adapter = async (config) => failure(config, 401)
+  await assert.rejects(api.get("/auth/me"), { status: 401 })
+  assert.equal(redirects.length, 0)
 })
 
 test("invalid login does not trigger refresh", async () => {
@@ -86,6 +88,16 @@ test("invalid login does not trigger refresh", async () => {
   api.defaults.adapter = async (config) => { urls.push(config.url); return failure(config, 401) }
   await assert.rejects(api.post("/auth/login", {}), { status: 401 })
   assert.deepEqual(urls, ["/auth/login"])
+})
+
+test("a rejected current password preserves the selected identity and permits retry", async () => {
+  api.defaults.adapter = async (config) => failure(config, 401, "原密码不正确")
+  await assert.rejects(api.put("/auth/password", {}), { message: "原密码不正确" })
+  assert.equal(tokenStore.role, "STUDENT@2")
+  assert.equal(redirects.length, 0)
+  api.defaults.adapter = async (config) => failure(config, 401, "未登录或登录已失效")
+  await assert.rejects(api.put("/auth/password", {}), { status: 401 })
+  assert.equal(tokenStore.role, "")
 })
 
 test("blob download errors retain the server message", async () => {

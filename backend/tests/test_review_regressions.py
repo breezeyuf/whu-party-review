@@ -335,6 +335,24 @@ def test_cross_pair_api_rejects_assigning_one_reviewer_to_multiple_branches(case
     assert "不能分配给多个支部" in response.json()["message"]
 
 
+def test_cross_pair_api_exposes_disabled_assignee_and_allows_clearing(case, as_client):
+    c = case
+    pair(c, user=c.cross.id)
+    c.db.get(User, c.cross.id).is_active = False
+    c.db.flush()
+    client = as_client(c.org)
+    endpoint = f"/api/batches/{c.batches[0].id}/cross-review-pairs"
+    response = client.get(endpoint, params={"college_id": c.college.id})
+    assert response.status_code == 200
+    assert response.json()["data"][0]["reviewer_user"] == {
+        "id": c.cross.id, "real_name": "cross", "is_active": False,
+    }
+    update = {"target_branch_id": c.branches[0].id, "reviewer_branch_id": c.branches[1].id}
+    response = client.put(endpoint, json={"college_id": c.college.id, "pairs": [update]})
+    assert response.status_code == 200
+    assert response.json()["data"][0]["reviewer_user"] is None
+
+
 def test_role_header_must_be_explicit_and_valid(case):
     with pytest.raises(AppError):
         _pick_role(case.student.roles, "ORG_ADMIN")

@@ -37,7 +37,7 @@ export default function CheckRulesPage() {
     else await checkRules.create(body)
     toast.success("已保存")
     setEdit(null)
-    req.reload()
+    req.reload().catch(() => {})
   }
 
   return (
@@ -70,7 +70,7 @@ export default function CheckRulesPage() {
           } },
           { key: "judge", title: "研判", render: (r) => (r.needs_human_judgement ? "是" : "—") },
           { key: "on", title: "启用", render: (r) => writable ? (
-            <input type="checkbox" className="toggle toggle-xs" checked={r.is_active !== false} aria-label="启停" onChange={async (e) => { await checkRules.update(r.id, { is_active: e.target.checked }); req.reload() }} />
+            <input type="checkbox" className="toggle toggle-xs" checked={r.is_active !== false} aria-label="启停" onChange={async (e) => { await checkRules.update(r.id, { is_active: e.target.checked }); req.reload().catch(() => {}) }} />
           ) : (r.is_active === false ? "停用" : "启用") },
           { key: "op", title: "", render: (r) => writable && (
             <>
@@ -97,7 +97,7 @@ export default function CheckRulesPage() {
               <option value="RULE">规则</option><option value="LLM">大模型</option><option value="RULE_LLM">混合</option>
             </select>
             <select className="select select-bordered select-sm" value={edit.severity || "WARN"} onChange={(e) => setEdit({ ...edit, severity: e.target.value })}>
-              <option value="BLOCK">阻断</option><option value="WARN">警告</option><option value="INFO">提示</option>
+              <option value="BLOCK">关键问题</option><option value="WARN">警告</option><option value="INFO">提示</option>
             </select>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="checkbox checkbox-xs" checked={!!edit.needs_human_judgement} onChange={(e) => setEdit({ ...edit, needs_human_judgement: e.target.checked })} />需人工研判</label>
             <textarea className="textarea textarea-bordered text-xs sm:col-span-2" rows={2} placeholder="规则依据" value={edit.basis || ""} onChange={(e) => setEdit({ ...edit, basis: e.target.value })} />
@@ -106,7 +106,7 @@ export default function CheckRulesPage() {
           </div>
         )}
       </Modal>
-      <ConfirmDialog open={!!removeId} danger title="删除规则" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await checkRules.remove(removeId); setRemoveId(null); req.reload() }} />
+      <ConfirmDialog open={!!removeId} danger title="删除规则" message="确认删除？" onClose={() => setRemoveId(null)} onConfirm={async () => { await checkRules.remove(removeId); setRemoveId(null); req.reload().catch(() => {}) }} />
     </div>
   )
 }
